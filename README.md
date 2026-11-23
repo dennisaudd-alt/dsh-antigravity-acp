@@ -179,8 +179,9 @@ needs DSH's optional subprocess-local peer; plugin activation uses ctx.subproces
   sent as JSON metadata, not dereferenced file bytes.
 - System instructions are serialized into ACP's user prompt. The official
   agent's own system instructions remain; ACP is not a raw model API.
-- temperature, maxTokens, stop and explicit reasoningEffort fail with
-  UNSUPPORTED_OPTION. Choose an announced model variant for its reasoning tier.
+- temperature and stop fail with UNSUPPORTED_OPTION. reasoningEffort and
+  maxTokens (sent by DSH reasoning metadata and compaction) are accepted and
+  ignored; choose an announced model variant for its reasoning tier.
 - Usage and cache hits: ACP streams only usage_update (context occupancy) and the
   official server sends no per-turn usage, so cache hits never reach the wire.
   Right before finish the plugin reads the latest model call of the session from

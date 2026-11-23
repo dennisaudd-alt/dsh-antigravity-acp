@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AntigravityAcpAdapter } from '../src/adapter.js';
 import { resolveConfig } from '../src/config.js';
+import type { AcpGenerateOptions } from '../src/request.js';
 const live: AntigravityAcpAdapter[] = [];
 const contexts: Context[] = [];
 function adapter(variant = 'normal', extra = {}) {
@@ -34,7 +35,7 @@ const options = (): GenerateOptions => ({
   model: 'fake-model',
   messages: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }],
 });
-const collect = async (a: AntigravityAcpAdapter, o = options()) => {
+const collect = async (a: AntigravityAcpAdapter, o: AcpGenerateOptions = options()) => {
   const chunks: StreamChunk[] = [];
   for await (const c of a.stream(o)) chunks.push(c);
   return chunks;
@@ -188,9 +189,14 @@ describe('official ACP provider contract (fake server)', () => {
       code: 'ACP_NATIVE_TOOLS_UNSUPPORTED',
     });
   });
+  it('accepts maxTokens from DSH callers such as compaction without forwarding it', async () => {
+    const a = adapter();
+    const chunks = await collect(a, { ...options(), maxTokens: 65536, purpose: 'compaction' });
+    expect(chunks.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } });
+  });
   it('refuses unsupported sampling options, images, strict tools and protocol versions', async () => {
     const a = adapter();
-    await expect(collect(a, { ...options(), maxTokens: 10 })).rejects.toMatchObject({
+    await expect(collect(a, { ...options(), temperature: 0.5 })).rejects.toMatchObject({
       code: 'UNSUPPORTED_OPTION',
     });
     await expect(collect(a, { ...options(), stop: ['stop'] })).rejects.toMatchObject({

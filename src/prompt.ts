@@ -2,15 +2,14 @@ import { acpError } from './acp/errors.js';
 import type { AcpGenerateOptions as GenerateOptions } from './request.js';
 import type { Config } from './config.js';
 export function buildPrompt(options: GenerateOptions, config: Config): string {
-  // Host reasoning metadata accepts the request field; ACP's exact model ID
-  // selects the thinking tier, so reasoningEffort is intentionally not forwarded.
-  for (const key of ['temperature', 'maxTokens'] as const) {
-    if (options[key] !== undefined)
-      throw acpError(
-        `ACP does not expose ${key}. Remove that request option; select an exact model ID for its reasoning tier.`,
-        'UNSUPPORTED_OPTION',
-      );
-  }
+  // Host reasoning metadata and compaction/bootstrap callers pass reasoningEffort
+  // and maxTokens; ACP selects the thinking tier via the exact model ID and does
+  // not expose output token caps, so both are intentionally not forwarded.
+  if (options.temperature !== undefined)
+    throw acpError(
+      'ACP does not expose temperature. Remove that request option; select an exact model ID for its reasoning tier.',
+      'UNSUPPORTED_OPTION',
+    );
   if (options.stop?.length)
     throw acpError('ACP does not expose stop sequences.', 'UNSUPPORTED_OPTION');
   if (
