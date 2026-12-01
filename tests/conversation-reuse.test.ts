@@ -11,7 +11,7 @@ import {
 import { fileURLToPath } from 'node:url';
 import { AntigravityAcpAdapter } from '../src/adapter.js';
 import { resolveConfig } from '../src/config.js';
-import { buildContinuationPrompt } from '../src/prompt.js';
+import { buildContinuationPrompt, buildPrompt } from '../src/prompt.js';
 import type { AcpGenerateOptions as GenerateOptions } from '../src/request.js';
 
 const live: AntigravityAcpAdapter[] = [];
@@ -247,6 +247,52 @@ describe('conversation reuse across DSH turns', () => {
     expect(reply).toContain('PROMPTS=1 '); // Same ACP prompt resumed, not a rebuild.
     expect(reply).toContain('CONTENT_x');
     expect(reply).toContain('CATALOG_UPDATE');
+  });
+
+  it('resumes an active tool loop and continues resting even when full rebuild would exceed promptBudgetBytes', async () => {
+    const budget = 4800;
+    const cfg = resolveConfig({ promptBudgetBytes: budget });
+    const adapter = fixture({ promptBudgetBytes: budget });
+    const first: GenerateOptions = {
+      ...start('CALL_TOOL'),
+      system: 'S'.repeat(3000),
+    };
+    const tool = await collect(adapter, first);
+    expect(tool.at(-1)).toEqual({ type: 'finish', reason: { kind: 'tool-calls' } });
+
+    const hugeResults = calls(tool).map((call) =>
+      createToolResultMessage({
+        callId: call.id,
+        isError: false,
+        content: [{ type: 'text', text: 'HUGE_RESULT_' + 'z'.repeat(12000) }],
+      }),
+    );
+    const resumed = next(first, tool, ...hugeResults);
+    // Prove a full rebuild would fail with ACP_PROMPT_TOO_LARGE, yet resume succeeds.
+    expect(() => buildPrompt(resumed, cfg)).toThrow(/input budget/);
+    const done = await collect(adapter, resumed);
+    expect(done.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } });
+    expect(text(done)).toContain('PROMPTS=1 ');
+    expect(text(done)).toContain('HUGE_RESULT_');
+
+    // Continuing the resting session must also bypass buildPrompt() and reuse the warm session.
+    const followUp = next(resumed, done, human('continuar ' + 'c'.repeat(500)));
+    expect(() => buildPrompt(followUp, cfg)).toThrow(/input budget/);
+    const later = await collect(adapter, followUp);
+    expect(later.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } });
+    expect(sid(later)).toBe(sid(done));
+    expect(text(later)).toContain('continuar');
+  });
+
+  it('still validates unsupported options when resuming an active tool loop', async () => {
+    const adapter = fixture();
+    const first = start('CALL_TOOL please');
+    const tool = await collect(adapter, first);
+    expect(tool.at(-1)).toEqual({ type: 'finish', reason: { kind: 'tool-calls' } });
+    const resumed = { ...withToolResults(first, tool), temperature: 0.7 };
+    await expect(collect(adapter, resumed)).rejects.toMatchObject({
+      code: 'UNSUPPORTED_OPTION',
+    });
   });
 });
 

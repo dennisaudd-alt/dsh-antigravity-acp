@@ -12,6 +12,8 @@ import {
   isHuman,
   messageText,
   sourceKind,
+  validateMessages,
+  validateOptions,
 } from '../prompt.js';
 import type { Config } from '../config.js';
 import { DshMcpBridge } from './bridge.js';
@@ -463,28 +465,36 @@ export class ToolSessions {
       completed = false;
     if (b && (!b.sessionId || b.writer))
       throw acpError('This DSH session already has an active generation.', 'ACP_SESSION_BUSY');
-    let prompt: string;
+    let prompt: string | undefined;
     try {
-      prompt = buildPrompt(o, this.config);
+      validateOptions(o, this.config);
+      if (b?.resting) {
+        const added = this.continuation(b, o);
+        const continued = added && buildContinuationPrompt(o, added, this.config);
+        if (continued) {
+          this.wake(b, o);
+          prompt = continued;
+        } else {
+          prompt = buildPrompt(o, this.config);
+          await this.close(b, true); // Diverged, expired or too large: rebuild from DSH history.
+          b = undefined;
+        }
+        fresh = true;
+      } else if (b && !this.matches(b, o)) {
+        prompt = buildPrompt(o, this.config);
+        await this.close(b);
+        b = undefined;
+        fresh = true;
+      } else if (!b) {
+        prompt = buildPrompt(o, this.config);
+      } else {
+        // Active parked tool loop matching b: resume() delivers only the new
+        // tool results over MCP without rebuilding or resending the prompt.
+        validateMessages(o.messages.slice(b.history.length));
+      }
     } catch (error) {
       if (b) await this.close(b, !!b.resting);
       throw error;
-    }
-    if (b?.resting) {
-      const added = this.continuation(b, o);
-      const continued = added && buildContinuationPrompt(o, added, this.config);
-      if (continued) {
-        this.wake(b, o);
-        prompt = continued;
-      } else {
-        await this.close(b, true); // Diverged, expired or too large: rebuild from DSH history.
-        b = undefined;
-      }
-      fresh = true;
-    } else if (b && !this.matches(b, o)) {
-      await this.close(b);
-      b = undefined;
-      fresh = true;
     }
     b ??= await this.create(o);
     const w: Writer = {
@@ -498,7 +508,7 @@ export class ToolSessions {
         this.generations++;
         this.deadline(b, this.config.timeoutMs, 'ACP_TIMEOUT');
         // Per-segment generation and tool deadlines above own the budget while MCP is parked.
-        void b.client.prompt(b.sessionId!, prompt, b.controller.signal, 2147483647).then(
+        void b.client.prompt(b.sessionId!, prompt!, b.controller.signal, 2147483647).then(
           (result) => {
             b!.stop = result.stopReason;
             b!.done = true;

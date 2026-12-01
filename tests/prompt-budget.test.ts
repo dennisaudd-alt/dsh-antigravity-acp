@@ -99,4 +99,90 @@ describe('prompt fits the Antigravity input limit', () => {
     expect(prompt).not.toMatch(/messages omitted to fit|truncated \d+ bytes/);
     expect(prompt).toContain('hola, ¿en qué te ayudo?');
   });
+
+  it('does not trap post-compaction assistant/tool messages in the preamble', () => {
+    const messages: unknown[] = [
+      msg('system', 'system-prompt', 'SYS_START ' + 'p'.repeat(3000) + ' SYS_END'),
+      msg('user', 'compact-checkpoint', 'CKPT_START ' + 'k'.repeat(7000) + ' CKPT_END'),
+    ];
+    // Post-compaction tail from an earlier turn that appears before the first surviving human message.
+    for (let i = 0; i < 40; i++) {
+      messages.push(msg('assistant', 'model', `STALE_COMPACTED_ASST_${i} ` + 's'.repeat(1200)));
+      messages.push(
+        msg('tool', 'tool', `STALE_COMPACTED_TOOL_${i} ` + 't'.repeat(1200), {
+          toolCallId: `stale_${i}`,
+          isError: false,
+        }),
+      );
+    }
+    messages.push(msg('user', 'user', 'SURVIVING_OLD_HUMAN'));
+    for (let i = 0; i < 30; i++) {
+      messages.push(msg('assistant', 'model', `RECENT_ASST_${i} ` + 'r'.repeat(600)));
+      messages.push(
+        msg('tool', 'tool', `RECENT_TOOL_${i} ` + 'w'.repeat(600), {
+          toolCallId: `recent_${i}`,
+          isError: false,
+        }),
+      );
+    }
+    messages.push(msg('user', 'user', 'continuar'));
+
+    const prompt = build(messages, 60000);
+    expect(bytes(prompt)).toBeLessThanOrEqual(60000);
+    expect(prompt).toContain('SYS_END');
+    expect(prompt).toContain('CKPT_END');
+    expect(prompt).toContain('RECENT_TOOL_29');
+    expect(prompt).not.toContain('STALE_COMPACTED_ASST_0');
+    expect(prompt).toContain('continuar');
+    expect(prompt).toMatch(/earlier messages omitted/);
+  });
+
+  it('condenses a very long current turn without failing or truncating the preamble', () => {
+    const messages: unknown[] = [
+      msg('system', 'system-prompt', 'SYS_START ' + 'p'.repeat(2500) + ' SYS_END'),
+      msg('user', 'compact-checkpoint', 'CKPT_START ' + 'k'.repeat(3500) + ' CKPT_END'),
+      msg('user', 'user', 'LATEST_HUMAN_REQUEST continuar'),
+    ];
+    for (let i = 0; i < 80; i++) {
+      messages.push(msg('assistant', 'model', `TURN_ASST_${i} ` + 'a'.repeat(700)));
+      messages.push(
+        msg('tool', 'tool', `TURN_TOOL_${i} ` + 'o'.repeat(1200), {
+          toolCallId: `turn_${i}`,
+          isError: false,
+        }),
+      );
+    }
+
+    const prompt = build(messages, 40000);
+    expect(bytes(prompt)).toBeLessThanOrEqual(40000);
+    expect(prompt).toContain('SYS_END');
+    expect(prompt).toContain('CKPT_END');
+    expect(prompt).toContain('LATEST_HUMAN_REQUEST continuar');
+    expect(prompt).toContain('TURN_TOOL_79');
+    expect(prompt).not.toContain('TURN_ASST_0 ');
+    expect(prompt).toMatch(/earlier messages in this turn omitted/);
+  });
+
+  it('keeps system and compact-checkpoint preamble even when no human message survives', () => {
+    const messages: unknown[] = [
+      msg('system', 'system-prompt', 'SYS_START ' + 'p'.repeat(2000) + ' SYS_END'),
+      msg('user', 'compact-checkpoint', 'CKPT_START ' + 'k'.repeat(3000) + ' CKPT_END'),
+    ];
+    for (let i = 0; i < 40; i++) {
+      messages.push(msg('assistant', 'model', `NO_HUMAN_ASST_${i} ` + 'a'.repeat(800)));
+      messages.push(
+        msg('tool', 'tool', `NO_HUMAN_TOOL_${i} ` + 'o'.repeat(800), {
+          toolCallId: `nh_${i}`,
+          isError: false,
+        }),
+      );
+    }
+
+    const prompt = build(messages, 30000);
+    expect(bytes(prompt)).toBeLessThanOrEqual(30000);
+    expect(prompt).toContain('SYS_END');
+    expect(prompt).toContain('CKPT_END');
+    expect(prompt).toContain('NO_HUMAN_TOOL_39');
+    expect(prompt).not.toContain('NO_HUMAN_ASST_0 ');
+  });
 });

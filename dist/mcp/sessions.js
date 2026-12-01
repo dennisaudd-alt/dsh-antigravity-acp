@@ -3,7 +3,7 @@ import { AcpClient } from '../acp/client.js';
 import { EventMapper, finishReason } from '../acp/events.js';
 import { lastCallUsage } from '../acp/usage-store.js';
 import { aborted, acpError, classify } from '../acp/errors.js';
-import { buildContinuationPrompt, buildPrompt, isHuman, messageText, sourceKind, } from '../prompt.js';
+import { buildContinuationPrompt, buildPrompt, isHuman, messageText, sourceKind, validateMessages, validateOptions, } from '../prompt.js';
 import { DshMcpBridge } from './bridge.js';
 function history(messages) {
     return messages.map((m) => JSON.stringify({
@@ -383,30 +383,40 @@ export class ToolSessions {
             throw acpError('This DSH session already has an active generation.', 'ACP_SESSION_BUSY');
         let prompt;
         try {
-            prompt = buildPrompt(o, this.config);
+            validateOptions(o, this.config);
+            if (b?.resting) {
+                const added = this.continuation(b, o);
+                const continued = added && buildContinuationPrompt(o, added, this.config);
+                if (continued) {
+                    this.wake(b, o);
+                    prompt = continued;
+                }
+                else {
+                    prompt = buildPrompt(o, this.config);
+                    await this.close(b, true); // Diverged, expired or too large: rebuild from DSH history.
+                    b = undefined;
+                }
+                fresh = true;
+            }
+            else if (b && !this.matches(b, o)) {
+                prompt = buildPrompt(o, this.config);
+                await this.close(b);
+                b = undefined;
+                fresh = true;
+            }
+            else if (!b) {
+                prompt = buildPrompt(o, this.config);
+            }
+            else {
+                // Active parked tool loop matching b: resume() delivers only the new
+                // tool results over MCP without rebuilding or resending the prompt.
+                validateMessages(o.messages.slice(b.history.length));
+            }
         }
         catch (error) {
             if (b)
                 await this.close(b, !!b.resting);
             throw error;
-        }
-        if (b?.resting) {
-            const added = this.continuation(b, o);
-            const continued = added && buildContinuationPrompt(o, added, this.config);
-            if (continued) {
-                this.wake(b, o);
-                prompt = continued;
-            }
-            else {
-                await this.close(b, true); // Diverged, expired or too large: rebuild from DSH history.
-                b = undefined;
-            }
-            fresh = true;
-        }
-        else if (b && !this.matches(b, o)) {
-            await this.close(b);
-            b = undefined;
-            fresh = true;
         }
         b ??= await this.create(o);
         const w = {

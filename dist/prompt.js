@@ -1,5 +1,5 @@
 import { acpError } from './acp/errors.js';
-export function buildPrompt(options, config) {
+export function validateOptions(options, config) {
     // Host reasoning metadata and compaction/bootstrap callers pass reasoningEffort
     // and maxTokens; ACP selects the thinking tier via the exact model ID and does
     // not expose output token caps, so both are intentionally not forwarded.
@@ -10,6 +10,17 @@ export function buildPrompt(options, config) {
     if (config.toolPolicy === 'reject' &&
         (options.tools?.length || options.toolHistory?.tools.length))
         throw acpError('toolPolicy: reject refuses tool schemas. Use the default bridge policy to execute DSH tools.', 'UNSUPPORTED_OPTION');
+}
+export function validateMessages(messages) {
+    for (const m of messages) {
+        for (const b of m.content) {
+            if (b.type === 'image' || b.type === 'file')
+                throw acpError('This version accepts text context only. Attachments must be projected by DSH before calling the adapter.', 'UNSUPPORTED_OPTION');
+        }
+    }
+}
+export function buildPrompt(options, config) {
+    validateOptions(options, config);
     const messages = renderMessages(options.messages);
     const header = [
         'DeepSeek Harness owns this conversation. Produce only the next assistant response using the supplied conversation.',
@@ -41,6 +52,7 @@ export function buildPrompt(options, config) {
  * when they do not fit the input budget, so the caller rebuilds instead.
  */
 export function buildContinuationPrompt(options, added, config) {
+    validateOptions(options, config);
     const tools = config.toolPolicy === 'bridge' && !!options.tools?.length;
     const footer = latestHumanRequest(added);
     const prompt = [
@@ -106,32 +118,38 @@ function shortenAll(message, maxBytes) {
     };
 }
 export const isHuman = (m) => m.role === 'user' && (sourceKind(m) ?? 'user') === 'user';
+const isPreamble = (m) => m.role === 'system' || (m.role === 'user' && !isHuman(m));
 // The official Antigravity server keeps only the first 192,000 bytes of a
 // prompt and silently drops the rest, which hid the newest messages (and the
-// human's latest request) from the model. Keep the session preamble (system
-// prompt, AGENTS.md instructions, skill catalog) and everything from the latest
-// human request onward; condense the middle, newest first.
+// human's latest request) from the model. Keep the session preamble (leading
+// system prompt, compact-checkpoint, AGENTS.md, skill catalog) and everything
+// from the latest human request onward; condense the middle, newest first.
 function fitToBudget(messages, originals, render, budget) {
     let prompt = render(messages);
     if (byteLength(prompt) <= budget)
         return prompt;
-    const firstHuman = originals.findIndex(isHuman);
-    const latestHuman = originals.length - 1 - [...originals].reverse().findIndex(isHuman);
-    const hasHuman = firstHuman >= 0;
-    const preamble = hasHuman ? messages.slice(0, firstHuman) : [];
-    const tail = hasHuman ? messages.slice(latestHuman) : messages.slice(-1);
-    let middle = hasHuman
-        ? messages.slice(firstHuman, latestHuman)
-        : messages.slice(0, Math.max(0, messages.length - 1));
+    const latestHumanOffset = [...originals].reverse().findIndex(isHuman);
+    const hasHuman = latestHumanOffset >= 0;
+    const latestHuman = hasHuman ? originals.length - 1 - latestHumanOffset : -1;
+    const tailStart = hasHuman ? latestHuman : Math.max(0, messages.length - 1);
+    // Only leading system / non-human context messages belong to the preamble.
+    // After DSH compaction, old assistant/tool messages can appear before the
+    // first surviving human message and must be treated as droppable history.
+    let preambleEnd = 0;
+    while (preambleEnd < tailStart && isPreamble(originals[preambleEnd]))
+        preambleEnd++;
+    const preamble = messages.slice(0, preambleEnd);
+    let middle = messages.slice(preambleEnd, tailStart);
+    const tail = messages.slice(tailStart);
     // 1. Shorten old tool outputs and arguments.
     middle = middle.map((m) => shortenMessage(m, OLD_TOOL_OUTPUT_BYTES));
-    const omissionNote = (count) => ({
+    const omissionNote = (count, scope = 'earlier messages') => ({
         role: 'user',
         source: 'dsh-antigravity-acp',
         content: [
             {
                 type: 'text',
-                text: `[${count} earlier messages omitted to fit the Antigravity input limit]`,
+                text: `[${count} ${scope} omitted to fit the Antigravity input limit]`,
             },
         ],
     });
@@ -158,13 +176,60 @@ function fitToBudget(messages, originals, render, budget) {
         omitted++;
         prompt = render(assemble(preamble, kept, tail, omitted));
     }
-    // 3. Still too large: shorten the current turn and the preamble progressively.
+    if (byteLength(prompt) <= budget)
+        return prompt;
+    // 3. Still too large (middle is empty): condense the current turn and, only
+    // when needed, shorten the preamble.
     let head = preamble;
-    let end = tail;
-    for (let limit = 16000; byteLength(prompt) > budget && limit >= 500; limit = Math.floor(limit / 2)) {
-        end = tail.map((m, i) => (i === 0 ? m : shortenMessage(m, limit)));
+    const turnHead = tail.slice(0, 1);
+    let turnRest = tail.slice(1);
+    let omittedTurn = 0;
+    const assembleTurn = () => assemble(head, kept, [
+        ...turnHead,
+        ...(omittedTurn ? [omissionNote(omittedTurn, 'earlier messages in this turn')] : []),
+        ...turnRest,
+    ], omitted);
+    // 3a. Shorten current-turn tool outputs/arguments down to OLD_TOOL_OUTPUT_BYTES
+    // before touching the preamble or dropping current-turn messages.
+    for (let limit = 16000; byteLength(prompt) > budget && limit >= OLD_TOOL_OUTPUT_BYTES && turnRest.length; limit = Math.floor(limit / 2)) {
+        turnRest = tail.slice(1).map((m) => shortenMessage(m, limit));
+        prompt = render(assembleTurn());
+    }
+    // 3b. If the preamble itself is large (> budget / 3), shorten it before
+    // dropping current-turn steps so a large catalog does not evict the turn.
+    const preambleCap = Math.floor(budget / 3);
+    for (let limit = 16000; byteLength(prompt) > budget && byteLength(JSON.stringify(head)) > preambleCap && limit >= 500; limit = Math.floor(limit / 2)) {
         head = preamble.map((m) => shortenAll(m, limit));
-        prompt = render(assemble(head, kept, end, omitted));
+        prompt = render(assembleTurn());
+    }
+    // 3c. If a long current turn still exceeds the budget, drop its oldest
+    // intermediate steps while keeping the latest human request and newest steps.
+    if (byteLength(prompt) > budget && turnRest.length > 1) {
+        const turnSizes = turnRest.map((m) => byteLength(JSON.stringify(m)) + 1);
+        let turnExcess = byteLength(prompt) - budget;
+        turnExcess +=
+            byteLength(JSON.stringify(omissionNote(turnRest.length, 'earlier messages in this turn'))) +
+                1;
+        while (omittedTurn < turnRest.length - 1 && turnExcess > 0) {
+            turnExcess -= turnSizes[omittedTurn++];
+        }
+        turnRest = turnRest.slice(omittedTurn);
+        prompt = render(assembleTurn());
+        while (byteLength(prompt) > budget && turnRest.length > 1) {
+            turnRest = turnRest.slice(1);
+            omittedTurn++;
+            prompt = render(assembleTurn());
+        }
+    }
+    // 3d. Last resort: shorten remaining current-turn messages and preamble
+    // progressively down to 500 bytes.
+    const remainingTurnBase = turnRest;
+    for (let limit = 16000; byteLength(prompt) > budget && limit >= 500; limit = Math.floor(limit / 2)) {
+        if (limit < OLD_TOOL_OUTPUT_BYTES) {
+            turnRest = remainingTurnBase.map((m) => shortenAll(m, limit));
+        }
+        head = preamble.map((m) => shortenAll(m, limit));
+        prompt = render(assembleTurn());
     }
     // 4. Never send an oversized prompt: the server would drop its end silently.
     const size = byteLength(prompt);

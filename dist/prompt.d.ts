@@ -1,5 +1,7 @@
 import type { AcpGenerateOptions as GenerateOptions } from './request.js';
 import type { Config } from './config.js';
+export declare function validateOptions(options: GenerateOptions, config: Config): void;
+export declare function validateMessages(messages: GenerateOptions['messages']): void;
 export declare function buildPrompt(options: GenerateOptions, config: Config): string;
 /**
  * Prompt for a resting ACP session that already holds the earlier history:
