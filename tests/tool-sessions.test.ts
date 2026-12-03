@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Context } from '@deepseek-ai/cordis';
 import { LocalSubprocessRuntime } from '@deepseek-ai/dsh-subprocess-local';
 import {
+  BlockAssembler,
   createAssistantMessage,
   createToolResultMessage,
   ReasoningEffortId,
@@ -313,7 +314,14 @@ describe('DSH tool round trips over ACP + MCP', () => {
     expect(calls(first)).toEqual([
       expect.objectContaining({ type: 'tool-call', name: 'read_file', arguments: '{"path":"x"}' }),
     ]);
-    expect(first.some((c) => c.type === 'tool-call-delta' && c.id === 'native-x')).toBe(false);
+    // Bridge tool calls arrive complete, so no synthetic tool-call-delta is emitted;
+    // BlockAssembler still reconstructs the authoritative block-end call cleanly.
+    expect(first.some((c) => c.type === 'tool-call-delta')).toBe(false);
+    const assembled = new BlockAssembler();
+    for (const chunk of first) assembled.push(chunk);
+    expect(assembled.blocks()).toEqual([
+      expect.objectContaining({ type: 'tool-call', name: 'read_file', arguments: '{"path":"x"}' }),
+    ]);
     expect(first.some((c) => c.type === 'usage')).toBe(false); // No occupancy reported yet.
     const next = await collect(adapter, answer(options, first));
     expect(next.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } });

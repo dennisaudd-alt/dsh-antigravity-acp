@@ -533,14 +533,10 @@ export class ToolSessions {
             if (pending.exposed) continue;
             pending.exposed = true;
             const call = pending.call;
+            // MCP tool calls arrive complete after Antigravity finishes generating them.
+            // Omitting a synthetic tool-call-delta avoids stamping a ~1 ms decode window
+            // right before finish (which inflates DSH tok/s); DSH takes block-end as authoritative.
             yield { type: 'block-start', index, blockType: 'tool-call' };
-            yield {
-              type: 'tool-call-delta',
-              index,
-              id: call.id,
-              name: call.name,
-              argumentsDelta: call.arguments,
-            };
             yield { type: 'block-end', index, block: call };
             index++;
           }
