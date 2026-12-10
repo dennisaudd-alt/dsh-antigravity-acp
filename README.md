@@ -29,14 +29,15 @@ Tested with Google's
 server **1.3.0** on Windows x64; fake-server CI covers Windows, Linux and macOS.
 Automatic downloads support all three operating systems on x64 and arm64.
 
-In DSH's plugin manager, install using the repository URL:
+In DSH's plugin manager, install using this fork's repository URL (forked from
+`dannndouglas/dsh-antigravity-acp`):
 
-https://github.com/dannndouglas/dsh-antigravity-acp
+https://github.com/majordave/dsh-antigravity-acp
 
 For a terminal installation:
 
 ```sh
-dsh plugin --profile web add git+https://github.com/dannndouglas/dsh-antigravity-acp.git
+dsh plugin --profile web add git+https://github.com/majordave/dsh-antigravity-acp.git
 ```
 
 Open the profile and send a message. After installing or updating in DSH Desktop,
@@ -139,29 +140,29 @@ Defaults need no changes. An advanced profile patch targets the existing row:
     toolTimeoutMs: 900000
 ```
 
-| Option                | Default         | Meaning                                                                      |
-| --------------------- | --------------- | ---------------------------------------------------------------------------- |
-| provider              | antigravity-acp | DSH provider route                                                           |
-| command               | empty           | Existing server discovery, then automatic download                           |
-| autoInstall           | true            | Provision Google's server when missing                                       |
-| installTimeoutMs      | 180000          | Download/extraction deadline                                                 |
-| args                  | []              | Extra argv; never interpreted as shell text                                  |
-| auth                  | oauth-personal  | Official authentication method                                               |
-| defaultModel          | empty           | Exact announced ID; empty uses server default                                |
-| models                | []              | Additional IDs, validated before use                                         |
-| toolPolicy            | bridge          | Automatic DSH MCP bridge; text-only omits tools; reject refuses tool schemas |
-| timeoutMs             | 600000          | Active model segment deadline, paused during tool execution                  |
-| toolTimeoutMs         | 900000          | Deadline waiting for DSH tool results/approval                               |
-| maxActiveToolSessions | 16              | Bounded concurrent unfinished tool turns                                     |
-| idleProcessTimeoutMs  | 300000          | Keep up to two completed server processes ready between turns                |
-| requestTimeoutMs      | 30000           | Protocol setup/config deadline                                               |
-| authTimeoutMs         | 600000          | Official browser authorization deadline                                      |
-| cancelGraceMs         | 1500            | Bound for sending ACP cancel                                                 |
-| disposeGraceMs        | 3000            | Managed process EOF grace                                                    |
-| maxSessionsPerProcess | 100             | Recycle retained processes between ACP sessions                              |
-| maxIdleConversations  | 2               | Completed tool-turn sessions kept for the next turn; 0 disables reuse        |
-| conversationIdleMs    | 900000          | How long a completed session waits for its next DSH turn                     |
-| conversationsDir      | empty           | Server conversation stores read for usage; empty is the default location     |
+| Option                | Default         | Meaning                                                                       |
+| --------------------- | --------------- | ----------------------------------------------------------------------------- |
+| provider              | antigravity-acp | DSH provider route                                                            |
+| command               | empty           | Existing server discovery, then automatic download                            |
+| autoInstall           | true            | Provision Google's server when missing                                        |
+| installTimeoutMs      | 180000          | Download/extraction deadline                                                  |
+| args                  | []              | Extra argv; never interpreted as shell text                                   |
+| auth                  | oauth-personal  | Official authentication method                                                |
+| defaultModel          | empty           | Exact announced ID; empty uses server default                                 |
+| models                | []              | Additional IDs (selected via `session/set_model` when not in `configOptions`) |
+| toolPolicy            | bridge          | Automatic DSH MCP bridge; text-only omits tools; reject refuses tool schemas  |
+| timeoutMs             | 600000          | Active model segment deadline, paused during tool execution                   |
+| toolTimeoutMs         | 900000          | Deadline waiting for DSH tool results/approval                                |
+| maxActiveToolSessions | 16              | Bounded concurrent unfinished tool turns                                      |
+| idleProcessTimeoutMs  | 300000          | Keep up to two completed server processes ready between turns                 |
+| requestTimeoutMs      | 30000           | Protocol setup/config deadline                                                |
+| authTimeoutMs         | 600000          | Official browser authorization deadline                                       |
+| cancelGraceMs         | 1500            | Bound for sending ACP cancel                                                  |
+| disposeGraceMs        | 3000            | Managed process EOF grace                                                     |
+| maxSessionsPerProcess | 100             | Recycle retained processes between ACP sessions                               |
+| maxIdleConversations  | 2               | Completed tool-turn sessions kept for the next turn; 0 disables reuse         |
+| conversationIdleMs    | 900000          | How long a completed session waits for its next DSH turn                      |
+| conversationsDir      | empty           | Server conversation stores read for usage; empty is the default location      |
 
 Discovery order: command, AGY_ACP_BIN, PATH, known user directories, automatic
 installation. Explicit overrides are authoritative; broken paths fail clearly.
@@ -171,6 +172,60 @@ Optional diagnostics: `dsh-antigravity-acp status`, `doctor`, `probe`, `login`,
 `logout`. Status/doctor never initiate interactive login. Logout affects the
 server's shared account state and is never run automatically. The standalone CLI
 needs DSH's optional subprocess-local peer; plugin activation uses ctx.subprocess.
+
+## Fork improvements (`majordave/dsh-antigravity-acp`)
+
+In addition to upstream `0.3.6`, this fork adds:
+
+- **`agy` CLI >= 1.5 and Claude models (Sonnet / Opus 5.5):**
+  - Models listed in `config.models` that are not present in `configOptions` (such as effort-suffixed IDs like `claude-sonnet-5-5-low`) are selected via `session/set_model` instead of failing with `ACP_INVALID_MODEL`.
+  - `DshMcpBridge.owns()` recognizes `agy` >= 1.5's `call_mcp_tool` payloads (`rawInput`/`args` with `ServerName: "dsh-bridge"` or `"dsh-bridge_<hex>"` for multi-session processes, and a registered `ToolName`) alongside `_meta.mcp`.
+- **Context windows, usage & conversation reuse:**
+  - Declares per-family context windows (`contextWindow` / `contextWindows`) so DSH can plan compaction and model switches.
+  - Reports per-call `cacheReadTokens` from the server's conversation store and falls back to ACP context occupancy.
+  - Keeps completed tool-turn ACP conversations resting across DSH turns (`maxIdleConversations`, `conversationIdleMs`) and skips full prompt rebuilds on tool resume.
+- **Prompt budgeting & DSH compatibility:**
+  - Keeps prompts within Antigravity's 192 KB input limit, excerpts oversized messages, bounds post-compaction preambles, and restates the latest human request so appended context does not hijack the reply.
+  - Ignores `maxTokens` from DSH compaction/bootstrap callers, omits synthetic `tool-call-delta` chunks so DSH `tok/s` stays accurate, and accepts DSH `0.2.2-rc.2`.
+
+### Using `agy` CLI >= 1.5 for Claude Sonnet / Opus
+
+The pinned `1.3.0` server archive does not advertise Claude models and rejects them with `-32602`. To use Claude through your installed `agy` CLI (`>= 1.5`) while keeping all tool execution inside `dsh-bridge`:
+
+1. Create a tool-less Antigravity agent at `~/.gemini/config/agents/dsh-bridge.md` (do **not** set `excludeDefaultComponents: true`, as `agy` needs the default `<mcp_servers>` prompt block to expose `dsh-bridge` tool names):
+
+```markdown
+---
+name: dsh-bridge
+description: Agent with no native tools; only MCP tools supplied by the client are used.
+mainAgent: true
+subagent: false
+tools: []
+inheritCustomizations: false
+---
+
+You are a coding assistant. Use only `call_mcp_tool` on the `dsh-bridge` (or `dsh-bridge_*`) MCP server shown under `<mcp_servers>` to invoke DeepSeek Harness tools. Never call `list_resources`, `read_resource`, or `manage_task`. The tool parameter schemas are already provided in the conversation's system prompt.
+```
+
+2. Point `llm-antigravity-acp` in your profile's `cordis.patch.yml` at `agy` with `--agent dsh-bridge` and declare the effort-suffixed Claude IDs you want in the picker:
+
+```yaml
+- id: llm-antigravity-acp
+  config:
+    command: agy
+    args:
+      - acp
+      - --stdio
+      - --agent
+      - dsh-bridge
+    models:
+      - claude-sonnet-5-5-low
+      - claude-sonnet-5-5-medium
+      - claude-sonnet-5-5-high
+      - claude-opus-5-5-low
+      - claude-opus-5-5-medium
+      - claude-opus-5-5-high
+```
 
 ## Remaining protocol limits
 
