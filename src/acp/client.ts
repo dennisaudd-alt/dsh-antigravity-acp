@@ -202,11 +202,25 @@ export class AcpClient {
     const wanted =
       model === 'server-default' ? this.config.defaultModel : model || this.config.defaultModel;
     if (!wanted) return;
-    if (!option || !selectValues(option).some((c) => c.value === wanted))
-      throw acpError(
-        'Selected model is not announced in the official ACP model selector. Run doctor and use an exact server model ID.',
-        'ACP_INVALID_MODEL',
+    const announced = !!option && selectValues(option).some((c) => c.value === wanted);
+    if (!announced) {
+      // The server accepts some IDs it no longer announces (e.g. Claude); allow only explicit config.models.
+      if (!this.config.models.includes(wanted))
+        throw acpError(
+          'Selected model is not announced in the official ACP model selector. Run doctor and use an exact server model ID.',
+          'ACP_INVALID_MODEL',
+        );
+      await this.bounded(
+        this.connection!.agent.request('session/set_model', {
+          sessionId: session.sessionId,
+          modelId: wanted,
+        }),
+        this.config.requestTimeoutMs,
+        signal,
       );
+      return;
+    }
+    if (!option) return;
     if (option.currentValue === wanted) return;
     await this.bounded(
       this.connection!.agent.request(methods.agent.session.setConfigOption, {

@@ -17,6 +17,9 @@ export declare class DshMcpBridge {
     owns(call: {
         _meta?: Record<string, unknown> | null;
         title?: string | null;
+        name?: string | null;
+        rawInput?: unknown;
+        args?: unknown;
     }): boolean;
     start(): Promise<McpServerHttp & {
         type: 'http';

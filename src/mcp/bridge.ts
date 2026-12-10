@@ -62,11 +62,36 @@ export class DshMcpBridge {
       return { mcpName, schema, validate };
     });
   }
-  owns(call: { _meta?: Record<string, unknown> | null; title?: string | null }): boolean {
+  owns(call: {
+    _meta?: Record<string, unknown> | null;
+    title?: string | null;
+    name?: string | null;
+    rawInput?: unknown;
+    args?: unknown;
+  }): boolean {
+    const isBridgeServer = (s: unknown): boolean =>
+      typeof s === 'string' && /^dsh-bridge(?:_[0-9a-f]+)?$/.test(s);
     const meta = call._meta?.mcp;
-    if (!meta || typeof meta !== 'object') return false;
-    const { server, tool } = meta as Record<string, unknown>;
-    return server === 'dsh-bridge' && this.tools.some((t) => t.mcpName === tool);
+    if (meta && typeof meta === 'object') {
+      const { server, tool } = meta as Record<string, unknown>;
+      if (isBridgeServer(server) && this.tools.some((t) => t.mcpName === tool)) return true;
+    }
+    // agy CLI (>=1.5) invokes MCP tools via call_mcp_tool without _meta.mcp,
+    // passing { ServerName, ToolName, Arguments } in rawInput / args.
+    // Multiple sessions on one agy process get a per-session suffix (dsh-bridge_<hex>).
+    if (!call.name || call.name === 'call_mcp_tool') {
+      const input = call.rawInput ?? call.args;
+      if (input && typeof input === 'object') {
+        const { ServerName, ToolName } = input as Record<string, unknown>;
+        if (
+          isBridgeServer(ServerName) &&
+          typeof ToolName === 'string' &&
+          this.tools.some((t) => t.mcpName === ToolName)
+        )
+          return true;
+      }
+    }
+    return false;
   }
   async start(): Promise<McpServerHttp & { type: 'http' }> {
     if (this.http) throw acpError('MCP bridge already started.', 'ACP_BRIDGE_STATE');

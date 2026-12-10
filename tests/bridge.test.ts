@@ -85,6 +85,30 @@ describe('local MCP bridge', () => {
     ).toBe(true);
     expect(bridge.owns({ _meta: { mcp: { server: 'evil', tool: name } } })).toBe(false);
     expect(bridge.owns({ title: `dsh-bridge_${name}` })).toBe(false);
+    expect(
+      bridge.owns({ name: 'call_mcp_tool', rawInput: { ServerName: 'dsh-bridge', ToolName: name } }),
+    ).toBe(true);
+    expect(
+      bridge.owns({
+        name: 'call_mcp_tool',
+        rawInput: { ServerName: 'dsh-bridge_b756f7b4', ToolName: name },
+      }),
+    ).toBe(true);
+    expect(
+      bridge.owns({
+        name: 'call_mcp_tool',
+        rawInput: { ServerName: 'dsh-bridge_nothex', ToolName: name },
+      }),
+    ).toBe(false);
+    expect(
+      bridge.owns({ name: 'read_file', rawInput: { ServerName: 'dsh-bridge', ToolName: name } }),
+    ).toBe(false);
+    expect(
+      bridge.owns({
+        name: 'call_mcp_tool',
+        rawInput: { ServerName: 'dsh-bridge', ToolName: 'workspace.read' },
+      }),
+    ).toBe(false);
   });
   it('creates distinct names for colliding normalized DSH names and rejects duplicate names', async () => {
     const b = new DshMcpBridge(
