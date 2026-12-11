@@ -116,12 +116,24 @@ export function preparedImage(prepared, block) {
         ? prepared?.images.get(block.attachment.attachmentId)
         : undefined;
 }
+function markerIndex(prompt, marker) {
+    const raw = prompt.indexOf(marker);
+    // Markers inside JSON-serialized transcripts (tool results, ptc-mode context,
+    // or earlier human turns) have quotes and escapes encoded as JSON strings.
+    const escaped = JSON.stringify(marker).slice(1, -1);
+    const json = escaped === marker ? -1 : prompt.indexOf(escaped);
+    if (raw < 0)
+        return json;
+    if (json < 0)
+        return raw;
+    return Math.min(raw, json);
+}
 /** Ids of the prepared images whose marker survives in the final prompt text, in order. */
 export function imagesInPrompt(prompt, prepared) {
     if (!prepared?.hasActiveImages)
         return [];
     return [...prepared.images.values()]
-        .map((image) => ({ image, at: prompt.indexOf(image.marker) }))
+        .map((image) => ({ image, at: markerIndex(prompt, image.marker) }))
         .filter((x) => x.at >= 0)
         .sort((a, b) => a.at - b.at)
         .map((x) => x.image);

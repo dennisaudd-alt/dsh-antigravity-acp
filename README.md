@@ -234,8 +234,10 @@ You are a coding assistant. Use only `call_mcp_tool` on the `dsh-bridge` (or `ds
   attachments are read from the attachment service with the pi-ai request budgets
   (2048x2048 px, 1 MiB per image, 50 images / 20 MiB per request, oldest
   occurrences offloaded through `IMAGE_OFFLOAD_REQUIRED`) and sent as native ACP
-  `image` blocks, or as MCP `image` content in tool results (for example
-  `read_image`) and post-tool context. Each image keeps its DSH handle text in
+  `image` blocks in `session/prompt`. When a tool result (such as `read_image`)
+  or post-tool context introduces active images during a parked tool loop, the
+  adapter rebuilds through `session/prompt` so Antigravity delivers pixels
+  inline instead of offloading MCP tool-result resources to disk. Each image keeps its DSH handle text in
   the transcript; images whose message is condensed out of the prompt are not
   sent. Audio is not implemented, and non-image, non-text tool-result blocks are
   sent as JSON metadata.

@@ -281,7 +281,7 @@ describe('image delivery through the adapter', () => {
     expect(text(chunks)).toContain('IMG=image/png:' + b64(pngBytes));
   });
 
-  it('forwards images from tool results and post-tool context through the MCP bridge', async () => {
+  it('rebuilds through ACP session/prompt when tool results or post-tool context add images', async () => {
     const toolImage = ref('tool');
     const contextImage = ref('ctx');
     const toolBytes = new Uint8Array([10, 20, 30]);
@@ -314,13 +314,45 @@ describe('image delivery through the adapter', () => {
           isError: false,
           content: [{ type: 'text', text: 'loaded' }, imageBlock(toolImage)],
         },
-        { role: 'user', source: { kind: 'screenshot' }, content: [imageBlock(contextImage)] },
+        { role: 'user', source: { kind: 'ptc-mode' }, content: [imageBlock(contextImage)] },
       ],
     } as GenerateOptions;
     const done = await collect(a, resumed);
     expect(done.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } });
-    expect(text(done)).toContain(b64(toolBytes));
-    expect(text(done)).toContain(b64(contextBytes));
+    // IMG=... is emitted only for native ACP session/prompt image blocks, not MCP tool results.
+    expect(text(done)).toContain('IMG=image/png:' + b64(toolBytes));
+    expect(text(done)).toContain('IMG=image/png:' + b64(contextBytes));
+  });
+
+  it('keeps JSON-escaped image markers from earlier turns and non-human messages in buildPromptBlocks', async () => {
+    const earlier = ref('earlier');
+    const ptc = ref('ptc');
+    const earlierBytes = new Uint8Array([1, 2, 3]);
+    const ptcBytes = new Uint8Array([4, 5, 6]);
+    const { store } = fakeStore({
+      [earlier.attachmentId]: earlierBytes,
+      [ptc.attachmentId]: ptcBytes,
+    });
+    const msgs = [
+      user(imageBlock(earlier)),
+      createAssistantMessage({
+        source: { provider: 'antigravity-acp', model: 'fake-model' },
+        content: [{ type: 'text', text: 'ok' }],
+      }),
+      human('inspect the second image'),
+      { role: 'user', source: { kind: 'ptc-mode' }, content: [imageBlock(ptc)] } as never,
+    ] as GenerateOptions['messages'];
+    const prepared = await preparePromptImages(msgs, hostOf(store), 'fake-model', true);
+    const blocks = buildPromptBlocks(
+      request(prepared.messages as GenerateOptions['messages']),
+      resolveConfig(),
+      prepared,
+    );
+    const images = blocks.filter((b) => b.type === 'image');
+    expect(images).toEqual([
+      { type: 'image', mimeType: 'image/png', data: b64(earlierBytes) },
+      { type: 'image', mimeType: 'image/png', data: b64(ptcBytes) },
+    ]);
   });
 
   it('keeps the resting session and sends only the new image on a follow-up turn', async () => {

@@ -127,7 +127,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     if (
       variant === 'bridge-chat' &&
       bridges.get(sid)?.length &&
-      !p.prompt[0].text.includes('CALL_TOOL')
+      (!p.prompt[0].text.includes('CALL_TOOL') || p.prompt[0].text.includes('"role":"tool"'))
     ) {
       // Echo which ACP session answered and exactly what it was sent.
       update(sid, {

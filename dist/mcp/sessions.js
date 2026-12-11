@@ -451,6 +451,16 @@ export class ToolSessions {
                 const tail = o.messages.slice(b.history.length);
                 validateMessages(tail);
                 prepared = await readImages(tail);
+                if (prepared.hasActiveImages) {
+                    // Antigravity CLI offloads MCP tool-result images to disk instead of
+                    // passing pixels to the model; rebuild through ACP session/prompt so
+                    // the new image blocks travel inline.
+                    assertServerAcceptsImages(b.client.initializeResult, prepared);
+                    prompt = await fullPrompt();
+                    await this.close(b);
+                    b = undefined;
+                    fresh = true;
+                }
             }
         }
         catch (error) {
