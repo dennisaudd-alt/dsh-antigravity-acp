@@ -1,6 +1,7 @@
 import { type StreamChunk } from '@deepseek-ai/dsh-llm';
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess';
 import { AcpClient } from '../acp/client.js';
+import { type ImageHost } from '../images.js';
 import type { Config } from '../config.js';
 import type { AcpGenerateOptions as GenerateOptions } from '../request.js';
 /** Active turns own separate ACP processes, avoiding subagent deadlocks.
@@ -12,6 +13,7 @@ export declare class ToolSessions {
     private config;
     private runtime;
     private notify;
+    private imageHost?;
     private bindings;
     private closing;
     private idleClients;
@@ -22,7 +24,7 @@ export declare class ToolSessions {
     processStarts: number;
     authentications: number;
     generations: number;
-    constructor(config: Config, runtime: SubprocessRuntime, notify: (message: string) => void);
+    constructor(config: Config, runtime: SubprocessRuntime, notify: (message: string) => void, imageHost?: ImageHost | undefined);
     get active(): number;
     get idle(): number;
     get connected(): boolean;

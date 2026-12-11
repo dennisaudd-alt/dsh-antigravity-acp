@@ -11,6 +11,7 @@ import {
   type SessionNotification,
   type PromptResponse,
   type McpServer,
+  type ContentBlock,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
 } from '@agentclientprotocol/sdk';
@@ -235,7 +236,7 @@ export class AcpClient {
 
   prompt(
     sessionId: string,
-    text: string,
+    prompt: string | ContentBlock[],
     signal?: AbortSignal,
     timeoutMs = this.config.timeoutMs,
   ): Promise<PromptResponse> {
@@ -243,7 +244,7 @@ export class AcpClient {
     return this.bounded(
       this.connection!.agent.request(methods.agent.session.prompt, {
         sessionId,
-        prompt: [{ type: 'text', text }],
+        prompt: typeof prompt === 'string' ? [{ type: 'text', text: prompt }] : prompt,
       }),
       timeoutMs,
       signal,

@@ -229,9 +229,16 @@ You are a coding assistant. Use only `call_mcp_tool` on the `dsh-bridge` (or `ds
 
 ## Remaining protocol limits
 
-- Text and reasoning stream. Binary image/audio input is not implemented. DSH
-  must project attachments for this text route; non-text tool-result blocks are
-  sent as JSON metadata, not dereferenced file bytes.
+- Text and reasoning stream. Image input is supported when the official server
+  advertises `promptCapabilities.image` (GPT-OSS models stay text-only): DSH
+  attachments are read from the attachment service with the pi-ai request budgets
+  (2048x2048 px, 1 MiB per image, 50 images / 20 MiB per request, oldest
+  occurrences offloaded through `IMAGE_OFFLOAD_REQUIRED`) and sent as native ACP
+  `image` blocks, or as MCP `image` content in tool results (for example
+  `read_image`) and post-tool context. Each image keeps its DSH handle text in
+  the transcript; images whose message is condensed out of the prompt are not
+  sent. Audio is not implemented, and non-image, non-text tool-result blocks are
+  sent as JSON metadata.
 - System instructions are serialized into ACP's user prompt. The official
   agent's own system instructions remain; ACP is not a raw model API.
 - temperature and stop fail with UNSUPPORTED_OPTION. reasoningEffort and

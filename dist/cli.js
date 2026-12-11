@@ -78,7 +78,7 @@ else {
                 agent: init.agentInfo?.name,
                 version: init.agentInfo?.version,
                 authMethods: init.authMethods?.map((m) => m.id),
-                textOnly: true,
+                imageInput: init.agentCapabilities?.promptCapabilities?.image === true,
             }, null, 2));
             // Status never launches OAuth. Authenticated session creation is the test.
             const session = await client.newSession(control.signal, false);

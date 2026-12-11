@@ -57,6 +57,8 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       protocolVersion: variant === 'v2' ? 2 : 1,
       agentCapabilities: {
         auth: { logout: {} },
+        // ACP image prompts are opt-in; the official server opts in.
+        ...(variant === 'no-image' ? {} : { promptCapabilities: { image: true } }),
         ...(variant.startsWith('bridge') ? { mcpCapabilities: { http: true } } : {}),
       },
       authMethods: [{ id: 'oauth-personal', name: 'Google' }],
@@ -99,6 +101,19 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       return;
     }
     const sid = p.sessionId;
+    // Echo every native image block so tests can prove the bytes reached the server.
+    const imageText = p.prompt
+      .filter((block) => block.type === 'image')
+      .map((block) => ' IMG=' + block.mimeType + ':' + block.data)
+      .join('');
+    if (variant === 'image-echo') {
+      update(sid, {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: 'SEEN' + imageText },
+      });
+      ok({ stopReason: 'end_turn' });
+      return;
+    }
     if (variant === 'bridge-native') {
       update(sid, {
         sessionUpdate: 'tool_call',
@@ -117,7 +132,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       // Echo which ACP session answered and exactly what it was sent.
       update(sid, {
         sessionUpdate: 'agent_message_chunk',
-        content: { type: 'text', text: 'SID=' + sid + '\n' + p.prompt[0].text },
+        content: { type: 'text', text: 'SID=' + sid + '\n' + p.prompt[0].text + imageText },
       });
       ok({ stopReason: 'end_turn' });
       return;

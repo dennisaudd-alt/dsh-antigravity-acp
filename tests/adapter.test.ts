@@ -58,11 +58,11 @@ describe('official ACP provider contract (fake server)', () => {
       });
     }
   });
-  it('discovers server model IDs and registers text-only metadata', async () => {
+  it('discovers server model IDs and declares image input when the server opts in', async () => {
     const a = adapter();
     expect(await a.listModels('antigravity-acp')).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: 'fake-model', inputModalities: ['text'] }),
+        expect.objectContaining({ id: 'fake-model', inputModalities: ['text', 'image'] }),
       ]),
     );
   });

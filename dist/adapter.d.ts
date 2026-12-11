@@ -1,12 +1,14 @@
 import { LlmAdapter, type StreamChunk, type LlmModelInfo, type LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm';
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess';
 import { AcpClient } from './acp/client.js';
+import { type ImageHost } from './images.js';
 import type { Config } from './config.js';
 import type { AcpGenerateOptions as GenerateOptions } from './request.js';
 export declare class AntigravityAcpAdapter extends LlmAdapter {
     readonly config: Config;
     private runtime;
     private warn;
+    private imageHost?;
     private controlClient;
     private tools;
     private tail;
@@ -15,7 +17,10 @@ export declare class AntigravityAcpAdapter extends LlmAdapter {
     private generations;
     private warnedTools;
     private catalog;
-    constructor(config: Config, runtime: SubprocessRuntime, warn?: (message: string) => void);
+    /** Whether the official server opted in to ACP image prompts; unknown until initialized. */
+    private imageSupport;
+    constructor(config: Config, runtime: SubprocessRuntime, warn?: (message: string) => void, imageHost?: ImageHost | undefined);
+    private noteCapabilities;
     get client(): AcpClient;
     providerInfo(provider: string): {
         id: string;

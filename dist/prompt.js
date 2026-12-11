@@ -1,4 +1,5 @@
 import { acpError } from './acp/errors.js';
+import { imagesInPrompt, preparedImage } from './images.js';
 export function validateOptions(options, config) {
     // Host reasoning metadata and compaction/bootstrap callers pass reasoningEffort
     // and maxTokens; ACP selects the thinking tier via the exact model ID and does
@@ -14,14 +15,32 @@ export function validateOptions(options, config) {
 export function validateMessages(messages) {
     for (const m of messages) {
         for (const b of m.content) {
-            if (b.type === 'image' || b.type === 'file')
-                throw acpError('This version accepts text context only. Attachments must be projected by DSH before calling the adapter.', 'UNSUPPORTED_OPTION');
+            // Images are delivered natively; files reach adapters only as DSH handle text.
+            if (b.type === 'file')
+                throw acpError('Files must be projected to text by DSH before calling the adapter.', 'UNSUPPORTED_OPTION');
         }
     }
 }
-export function buildPrompt(options, config) {
+/** The ACP prompt: the text plus every prepared image still referenced by it. */
+function toBlocks(prompt, prepared) {
+    return [
+        { type: 'text', text: prompt },
+        ...imagesInPrompt(prompt, prepared).flatMap((image) => [
+            { type: 'text', text: image.marker },
+            { type: 'image', data: image.data, mimeType: image.mimeType },
+        ]),
+    ];
+}
+export function buildPromptBlocks(options, config, prepared) {
+    return toBlocks(buildPrompt(options, config, prepared), prepared);
+}
+export function buildContinuationPromptBlocks(options, added, config, prepared) {
+    const prompt = buildContinuationPrompt(options, added, config, prepared);
+    return prompt === undefined ? undefined : toBlocks(prompt, prepared);
+}
+export function buildPrompt(options, config, prepared) {
     validateOptions(options, config);
-    const messages = renderMessages(options.messages);
+    const messages = renderMessages(options.messages, prepared);
     const header = [
         'DeepSeek Harness owns this conversation. Produce only the next assistant response using the supplied conversation.',
         ...(config.toolPolicy === 'bridge' && options.tools?.length
@@ -36,7 +55,7 @@ export function buildPrompt(options, config) {
             ]),
         'The JSON below is the DSH-controlled history, with roles, message sources and historical tool results. Long sessions are condensed to fit the input limit: old tool outputs may be shortened and the oldest middle messages omitted. Do not repeat the transcript.',
     ];
-    const footer = latestHumanRequest(options.messages);
+    const footer = latestHumanRequest(options.messages, prepared);
     const render = (history) => [
         ...header,
         // The MCP tool catalog is not repeated here: the server already receives
@@ -51,16 +70,16 @@ export function buildPrompt(options, config) {
  * only the DSH messages added since the agent's last reply. Returns undefined
  * when they do not fit the input budget, so the caller rebuilds instead.
  */
-export function buildContinuationPrompt(options, added, config) {
+export function buildContinuationPrompt(options, added, config, prepared) {
     validateOptions(options, config);
     const tools = config.toolPolicy === 'bridge' && !!options.tools?.length;
-    const footer = latestHumanRequest(added);
+    const footer = latestHumanRequest(added, prepared);
     const prompt = [
         'DeepSeek Harness continues this conversation. The JSON below holds only the DSH messages added since your last reply, with roles and message sources; everything before them is already in this conversation.',
         tools
             ? 'The same rules apply: use only tools supplied by the dsh-bridge MCP server, never built-in Antigravity tools.'
             : 'The same rules apply: this is a text-only backend without tools.',
-        JSON.stringify({ messages: renderMessages(added) }),
+        JSON.stringify({ messages: renderMessages(added, prepared) }),
         ...(footer.length
             ? footer
             : [
@@ -69,14 +88,21 @@ export function buildContinuationPrompt(options, added, config) {
     ].join('\n\n');
     return byteLength(prompt) <= config.promptBudgetBytes ? prompt : undefined;
 }
-function renderMessages(messages) {
+function renderMessages(messages, prepared) {
     return messages.map((m) => ({
         role: m.role,
         ...(sourceKind(m) ? { source: sourceKind(m) } : {}),
         ...('toolCallId' in m ? { toolCallId: m.toolCallId, isError: m.isError ?? false } : {}),
         content: m.content.map((b) => {
-            if (b.type === 'image' || b.type === 'file')
-                throw acpError('This version accepts text context only. Attachments must be projected by DSH before calling the adapter.', 'UNSUPPORTED_OPTION');
+            if (b.type === 'file')
+                throw acpError('Files must be projected to text by DSH before calling the adapter.', 'UNSUPPORTED_OPTION');
+            if (b.type === 'image') {
+                // The bytes travel as a native ACP image block; the transcript keeps its handle text.
+                const image = preparedImage(prepared, b);
+                if (!image)
+                    throw acpError('This image was not prepared for the request.', 'UNSUPPORTED_CONTENT');
+                return { type: 'text', text: image.marker };
+            }
             return b; // Preserve historical text, reasoning, tool calls/results and developer updates.
         }),
     }));
@@ -241,9 +267,14 @@ export function sourceKind(message) {
     const source = message.source;
     return typeof source?.kind === 'string' ? source.kind : undefined;
 }
-export function messageText(message) {
+export function messageText(message, prepared) {
     return message.content
-        .map((block) => ('text' in block && typeof block.text === 'string' ? block.text : ''))
+        .map((block) => {
+        const image = preparedImage(prepared, block);
+        if (image)
+            return image.marker;
+        return 'text' in block && typeof block.text === 'string' ? block.text : '';
+    })
         .join('\n')
         .trim();
 }
@@ -252,11 +283,11 @@ export function messageText(message) {
 // the latest request after the transcript: a human message (source kind "user")
 // or a source-less request input (one-shot prompts such as titles or subagent
 // tasks). User-role messages from other producers are context, not requests.
-function latestHumanRequest(messages) {
+function latestHumanRequest(messages, prepared) {
     const human = [...messages]
         .reverse()
         .find((m) => m.role === 'user' && (sourceKind(m) ?? 'user') === 'user');
-    const text = human && messageText(human);
+    const text = human && messageText(human, prepared);
     if (!text)
         return [];
     // A long pasted message is already in the transcript; restating it in full

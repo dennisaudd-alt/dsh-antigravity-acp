@@ -1,4 +1,4 @@
-import { type InitializeResponse, type NewSessionResponse, type SessionNotification, type PromptResponse, type McpServer, type RequestPermissionRequest, type RequestPermissionResponse } from '@agentclientprotocol/sdk';
+import { type InitializeResponse, type NewSessionResponse, type SessionNotification, type PromptResponse, type McpServer, type ContentBlock, type RequestPermissionRequest, type RequestPermissionResponse } from '@agentclientprotocol/sdk';
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess';
 import type { Config } from '../config.js';
 /** One process per adapter, serialized by the adapter. No credentials or history are persisted here. */
@@ -27,7 +27,7 @@ export declare class AcpClient {
     /** Claim a still-empty discovery session once. Sessions with MCP or prior prompts are excluded. */
     takeUnusedSession(): NewSessionResponse | undefined;
     selectModel(session: NewSessionResponse, model: string, signal?: AbortSignal): Promise<void>;
-    prompt(sessionId: string, text: string, signal?: AbortSignal, timeoutMs?: number): Promise<PromptResponse>;
+    prompt(sessionId: string, prompt: string | ContentBlock[], signal?: AbortSignal, timeoutMs?: number): Promise<PromptResponse>;
     logout(signal?: AbortSignal): Promise<void>;
     cancelAndReset(sessionId?: string): Promise<void>;
     reset(): Promise<void>;

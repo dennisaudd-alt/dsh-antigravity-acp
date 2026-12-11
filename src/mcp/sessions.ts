@@ -6,9 +6,18 @@ import { AcpClient } from '../acp/client.js';
 import { EventMapper, finishReason } from '../acp/events.js';
 import { lastCallUsage } from '../acp/usage-store.js';
 import { aborted, acpError, classify } from '../acp/errors.js';
+import type { ContentBlock as AcpContentBlock } from '@agentclientprotocol/sdk';
+import { modelInputModalities } from '../models.js';
 import {
-  buildContinuationPrompt,
-  buildPrompt,
+  assertServerAcceptsImages,
+  preparePromptImages,
+  preparedImage,
+  type ImageHost,
+  type PreparedImages,
+} from '../images.js';
+import {
+  buildContinuationPromptBlocks,
+  buildPromptBlocks,
   isHuman,
   messageText,
   sourceKind,
@@ -60,6 +69,25 @@ function history(messages: readonly RequestMessage[]): string[] {
     }),
   );
 }
+type ToolContent = CallToolResult['content'][number];
+/** A DSH tool-result block as MCP content; images travel natively beside their handle text. */
+function toolContent(
+  c: GenerateOptions['messages'][number]['content'][number],
+  prepared: PreparedImages,
+): ToolContent[] {
+  const image = preparedImage(prepared, c as never);
+  if (image)
+    return [
+      { type: 'text', text: image.marker },
+      { type: 'image', data: image.data, mimeType: image.mimeType },
+    ];
+  return [
+    {
+      type: 'text',
+      text: c.type === 'text' || c.type === 'reasoning' ? c.text : JSON.stringify(c),
+    },
+  ];
+}
 function signature(o: GenerateOptions): string {
   return JSON.stringify({
     provider: o.provider,
@@ -95,6 +123,7 @@ export class ToolSessions {
     private config: Config,
     private runtime: SubprocessRuntime,
     private notify: (message: string) => void,
+    private imageHost?: ImageHost,
   ) {}
   get active(): number {
     return this.bindings.size;
@@ -403,8 +432,9 @@ export class ToolSessions {
       b.client.connected
     );
   }
-  private resume(b: Binding, o: GenerateOptions): void {
-    const tail = o.messages.slice(b.history.length);
+  private resume(b: Binding, o: GenerateOptions, prepared: PreparedImages): void {
+    // Prepared from exactly the messages added since the parked call (offloads projected).
+    const tail = prepared.messages;
     const exposed = [...b.pending.values()].filter((p) => p.exposed);
     const results = exposed.map((p) => {
       const matching = tail.filter((m) => m.role === 'tool' && m.toolCallId === p.call.id);
@@ -430,10 +460,7 @@ export class ToolSessions {
         pending: p,
         result: {
           isError: message.isError ?? false,
-          content: message.content.map((c) => ({
-            type: 'text' as const,
-            text: c.type === 'text' || c.type === 'reasoning' ? c.text : JSON.stringify(c),
-          })),
+          content: message.content.flatMap((c) => toolContent(c, prepared)),
         },
       };
     });
@@ -444,11 +471,17 @@ export class ToolSessions {
     const context = tail.filter((m) => m.role === 'user' && !isHuman(m));
     const last = results.at(-1)?.result;
     if (last)
-      for (const m of context)
+      for (const m of context) {
         last.content.push({
           type: 'text',
-          text: `[DSH context added after this tool result (source: ${sourceKind(m) ?? 'unknown'})]\n${messageText(m)}`,
+          text: `[DSH context added after this tool result (source: ${sourceKind(m) ?? 'unknown'})]\n${messageText(m, prepared)}`,
         });
+        for (const c of m.content) {
+          const image = preparedImage(prepared, c as never);
+          if (image)
+            last.content.push({ type: 'image', data: image.data, mimeType: image.mimeType });
+        }
+      }
     b.history = history(o.messages);
     for (const { pending, result } of results) {
       b.pending.delete(pending.call.id);
@@ -465,38 +498,71 @@ export class ToolSessions {
       completed = false;
     if (b && (!b.sessionId || b.writer))
       throw acpError('This DSH session already has an active generation.', 'ACP_SESSION_BUSY');
-    let prompt: string | undefined;
+    let prompt: AcpContentBlock[] | undefined;
+    let prepared: PreparedImages = {
+      messages: o.messages,
+      images: new Map(),
+      hasActiveImages: false,
+    };
+    const acceptsImages = modelInputModalities(o.model).includes('image');
+    const readImages = (messages: GenerateOptions['messages']) =>
+      preparePromptImages(messages, this.imageHost, o.model, acceptsImages, o.signal);
+    const fullPrompt = async () => {
+      prepared = await readImages(o.messages);
+      return buildPromptBlocks(
+        { ...o, messages: prepared.messages as GenerateOptions['messages'] },
+        this.config,
+        prepared,
+      );
+    };
     try {
       validateOptions(o, this.config);
       if (b?.resting) {
         const added = this.continuation(b, o);
-        const continued = added && buildContinuationPrompt(o, added, this.config);
+        let continued: AcpContentBlock[] | undefined;
+        if (added) {
+          prepared = await readImages(added);
+          continued = buildContinuationPromptBlocks(
+            o,
+            prepared.messages as GenerateOptions['messages'],
+            this.config,
+            prepared,
+          );
+        }
         if (continued) {
           this.wake(b, o);
           prompt = continued;
         } else {
-          prompt = buildPrompt(o, this.config);
+          prompt = await fullPrompt();
           await this.close(b, true); // Diverged, expired or too large: rebuild from DSH history.
           b = undefined;
         }
         fresh = true;
       } else if (b && !this.matches(b, o)) {
-        prompt = buildPrompt(o, this.config);
+        prompt = await fullPrompt();
         await this.close(b);
         b = undefined;
         fresh = true;
       } else if (!b) {
-        prompt = buildPrompt(o, this.config);
+        prompt = await fullPrompt();
       } else {
         // Active parked tool loop matching b: resume() delivers only the new
         // tool results over MCP without rebuilding or resending the prompt.
-        validateMessages(o.messages.slice(b.history.length));
+        const tail = o.messages.slice(b.history.length);
+        validateMessages(tail);
+        prepared = await readImages(tail);
       }
     } catch (error) {
       if (b) await this.close(b, !!b.resting);
       throw error;
     }
     b ??= await this.create(o);
+    try {
+      assertServerAcceptsImages(b.client.initializeResult, prepared);
+    } catch (error) {
+      await this.close(b);
+      throw error;
+    }
     const w: Writer = {
       mapper: new EventMapper(),
       queue: [],
@@ -518,7 +584,7 @@ export class ToolSessions {
         );
       } else {
         this.watch(b, o.signal);
-        this.resume(b, o);
+        this.resume(b, o, prepared);
       }
       while (true) {
         while (w.queue.length) {

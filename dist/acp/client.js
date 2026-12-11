@@ -173,12 +173,12 @@ export class AcpClient {
             value: wanted,
         }), this.config.requestTimeoutMs, signal);
     }
-    prompt(sessionId, text, signal, timeoutMs = this.config.timeoutMs) {
+    prompt(sessionId, prompt, signal, timeoutMs = this.config.timeoutMs) {
         if (this.unusedSession?.sessionId === sessionId)
             this.unusedSession = undefined;
         return this.bounded(this.connection.agent.request(methods.agent.session.prompt, {
             sessionId,
-            prompt: [{ type: 'text', text }],
+            prompt: typeof prompt === 'string' ? [{ type: 'text', text: prompt }] : prompt,
         }), timeoutMs, signal);
     }
     async logout(signal) {

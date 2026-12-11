@@ -3,8 +3,9 @@ import { AcpClient } from './acp/client.js';
 import { EventMapper, finishReason } from './acp/events.js';
 import { lastCallUsage } from './acp/usage-store.js';
 import { aborted, acpError, classify } from './acp/errors.js';
-import { contextWindowFor, modelCatalog } from './models.js';
-import { buildPrompt } from './prompt.js';
+import { contextWindowFor, modelCatalog, modelInputModalities } from './models.js';
+import { buildPromptBlocks } from './prompt.js';
+import { assertServerAcceptsImages, preparePromptImages } from './images.js';
 import { ToolSessions } from './mcp/sessions.js';
 /**
  * DSH 0.2.1-rc.3 requires every model entry to declare reasoning metadata
@@ -30,6 +31,7 @@ export class AntigravityAcpAdapter extends LlmAdapter {
     config;
     runtime;
     warn;
+    imageHost;
     controlClient;
     tools;
     tail = Promise.resolve();
@@ -38,13 +40,21 @@ export class AntigravityAcpAdapter extends LlmAdapter {
     generations = 0;
     warnedTools = false;
     catalog = [];
-    constructor(config, runtime, warn = () => { }) {
+    /** Whether the official server opted in to ACP image prompts; unknown until initialized. */
+    imageSupport;
+    constructor(config, runtime, warn = () => { }, imageHost) {
         super();
         this.config = config;
         this.runtime = runtime;
         this.warn = warn;
+        this.imageHost = imageHost;
         this.controlClient = new AcpClient(config, runtime, warn);
-        this.tools = new ToolSessions(config, runtime, warn);
+        this.tools = new ToolSessions(config, runtime, warn, imageHost);
+    }
+    noteCapabilities() {
+        const init = this.client.initializeResult;
+        if (init)
+            this.imageSupport = init.agentCapabilities?.promptCapabilities?.image === true;
     }
     get client() {
         return this.controlClient;
@@ -90,6 +100,7 @@ export class AntigravityAcpAdapter extends LlmAdapter {
             if (!this.catalog.length) {
                 try {
                     this.catalog = modelCatalog(await this.client.newSession(this.lifetime.signal, false));
+                    this.noteCapabilities();
                     if (this.config.toolPolicy === 'bridge' &&
                         this.catalog.length &&
                         this.client.initializeResult?.agentCapabilities?.mcpCapabilities?.http) {
@@ -115,7 +126,7 @@ export class AntigravityAcpAdapter extends LlmAdapter {
             return [...entries.values()].map((m) => ({
                 ...m,
                 provider,
-                inputModalities: ['text'],
+                inputModalities: modelInputModalities(m.id, this.imageSupport),
                 contextWindow: contextWindowFor(m.id, this.config),
                 description: 'Official ACP backend with DSH tools through MCP',
                 reasoning: REASONING_META,
@@ -132,7 +143,7 @@ export class AntigravityAcpAdapter extends LlmAdapter {
             provider,
             id: model,
             name: this.catalog.find((m) => m.id === model)?.name ?? model,
-            inputModalities: ['text'],
+            inputModalities: modelInputModalities(model, this.imageSupport),
             context: { contextWindow: contextWindowFor(model, this.config) },
             reasoning: REASONING_META,
         };
@@ -158,7 +169,9 @@ export class AntigravityAcpAdapter extends LlmAdapter {
             yield* this.tools.stream(options);
             return;
         }
-        const prompt = buildPrompt(options, this.config); // Validate before spawning or authenticating.
+        // Validate and read images before spawning or authenticating.
+        const prepared = await preparePromptImages(options.messages, this.imageHost, options.model, modelInputModalities(options.model, this.imageSupport).includes('image'), options.signal);
+        const prompt = buildPromptBlocks({ ...options, messages: prepared.messages }, this.config, prepared);
         const release = await this.acquire(options.signal);
         const borrowed = this.tools.borrowReadyClient();
         const client = borrowed ?? this.client;
@@ -175,6 +188,7 @@ export class AntigravityAcpAdapter extends LlmAdapter {
             }
             const session = client.takeUnusedSession() ?? (await client.newSession(options.signal));
             sessionId = session.sessionId;
+            assertServerAcceptsImages(client.initializeResult, prepared);
             this.catalog = modelCatalog(session);
             await client.selectModel(session, options.model, options.signal);
             this.generations++;

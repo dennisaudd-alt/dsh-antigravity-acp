@@ -21,6 +21,14 @@ export function contextWindowFor(model, config) {
     const family = FAMILY_WINDOWS.find(([pattern]) => pattern.test(model));
     return family ? family[1] : config.contextWindow;
 }
+/**
+ * Input modalities DSH may attach for a model. The official server opts in to ACP
+ * image prompts through `promptCapabilities.image`; GPT-OSS models are text-only.
+ * `serverImages` is undefined until the server's capabilities have been seen.
+ */
+export function modelInputModalities(model, serverImages) {
+    return serverImages === false || /gpt-oss/i.test(model) ? ['text'] : ['text', 'image'];
+}
 export function modelCatalog(session) {
     const option = modelOption(session);
     if (option)

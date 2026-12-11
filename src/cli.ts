@@ -87,7 +87,7 @@ if (parsed.values.help) {
             agent: init.agentInfo?.name,
             version: init.agentInfo?.version,
             authMethods: init.authMethods?.map((m) => m.id),
-            textOnly: true,
+            imageInput: init.agentCapabilities?.promptCapabilities?.image === true,
           },
           null,
           2,
