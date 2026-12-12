@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type { TokenUsage } from '@deepseek-ai/dsh-llm';
 
 /**
@@ -25,6 +26,33 @@ export function lastCallUsage(
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
 /**
+ * Open a session store in read-only mode without disturbing the writer.
+ *
+ * On Windows, a store with an active write-ahead log cannot create its `-shm`
+ * sidecar in read-only mode: opening succeeds but the first query fails with
+ * SQLITE_CANTOPEN ("unable to open database file"). Probe the schema once and,
+ * when that happens, reopen through an immutable URI, which reads the
+ * committed pages without touching the WAL or its sidecars.
+ */
+function openReadOnly(file: string): DatabaseSync {
+  let db: DatabaseSync | undefined;
+  try {
+    db = new DatabaseSync(file, { readOnly: true });
+    db.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get();
+    return db;
+  } catch (openError) {
+    try {
+      db?.close();
+    } catch {
+      // Already closed or never opened.
+    }
+    const uri = `${pathToFileURL(file).href}?mode=ro&immutable=1`;
+    db = new DatabaseSync(uri, { readOnly: true });
+    return db;
+  }
+}
+
+/**
  * Usage of the latest model call of an ACP session, read from the official
  * server's conversation store.
  *
@@ -43,7 +71,7 @@ export function readLastCallUsage(dir: string, sessionId: string): TokenUsage | 
   if (!existsSync(file)) return undefined;
   let db: DatabaseSync | undefined;
   try {
-    db = new DatabaseSync(file, { readOnly: true });
+    db = openReadOnly(file);
     const row = db.prepare('SELECT data FROM gen_metadata ORDER BY idx DESC LIMIT 1').get() as
       | { data?: unknown }
       | undefined;
@@ -122,7 +150,8 @@ function* fields(buf: Uint8Array): Generator<Field> {
 }
 
 function field(buf: Uint8Array, number: number): Uint8Array | undefined {
-  for (const f of fields(buf)) if (f.number === number && f.bytes) return f.bytes;
+  for (const f of fields(buf))
+    if (f.number === number && f.bytes) return f.bytes;
   return undefined;
 }
 
