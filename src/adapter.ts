@@ -38,6 +38,9 @@ const REASONING_META = {
   ],
 };
 
+/** Stable route that follows defaultModel or the server's current model; persisted selections stay valid. */
+export const SERVER_DEFAULT = 'server-default';
+
 export class AntigravityAcpAdapter extends LlmAdapter {
   private controlClient: AcpClient;
   private tools: ToolSessions;
@@ -98,6 +101,7 @@ export class AntigravityAcpAdapter extends LlmAdapter {
   async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
     const release = await this.acquire(this.lifetime.signal);
     try {
+      let failure: ReturnType<typeof classify> | undefined;
       if (!this.catalog.length) {
         try {
           this.catalog = modelCatalog(await this.client.newSession(this.lifetime.signal, false));
@@ -113,26 +117,41 @@ export class AntigravityAcpAdapter extends LlmAdapter {
           }
         } catch (error) {
           await this.client.reset();
-          this.warn(classify(error).message);
+          failure = classify(error);
+          this.warn(failure.message);
         }
       }
-      const entries = new Map(
+      const entries = new Map<string, { id: string; name: string; description?: string }>(
         [...this.catalog, ...this.config.models.map((id) => ({ id, name: id }))].map((m) => [
           m.id,
           m,
         ]),
       );
-      if (!entries.size)
-        entries.set('server-default', {
-          id: 'server-default',
-          name: 'Server default (login / discovery pending)',
-        });
+      // Discovery itself never opens a browser. An unexpected failure is raised so the
+      // DSH model picker shows it; a missing login keeps the stable server-default
+      // route, whose first message opens the official login.
+      if (!entries.size && failure && failure.code !== 'ACP_AUTH_REQUIRED') throw failure;
+      entries.set(SERVER_DEFAULT, {
+        id: SERVER_DEFAULT,
+        ...(this.catalog.length
+          ? {
+              name: 'Server default',
+              description: this.config.defaultModel
+                ? 'Uses the configured default model ' + this.config.defaultModel
+                : "Uses the official server's current default model",
+            }
+          : {
+              name: 'Sign in to Antigravity',
+              description:
+                'Send a message to open the official Google login; the model list appears afterwards',
+            }),
+      });
       return [...entries.values()].map((m) => ({
         ...m,
         provider,
         inputModalities: modelInputModalities(m.id, this.imageSupport),
         contextWindow: contextWindowFor(m.id, this.config),
-        description: 'Official ACP backend with DSH tools through MCP',
+        description: m.description ?? 'Official ACP backend with DSH tools through MCP',
         reasoning: REASONING_META,
       }));
     } finally {
@@ -148,7 +167,10 @@ export class AntigravityAcpAdapter extends LlmAdapter {
     return {
       provider,
       id: model,
-      name: this.catalog.find((m) => m.id === model)?.name ?? model,
+      name:
+        model === SERVER_DEFAULT
+          ? 'Server default'
+          : (this.catalog.find((m) => m.id === model)?.name ?? model),
       inputModalities: modelInputModalities(model, this.imageSupport),
       context: { contextWindow: contextWindowFor(model, this.config) },
       reasoning: REASONING_META,
