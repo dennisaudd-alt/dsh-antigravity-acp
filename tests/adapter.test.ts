@@ -261,3 +261,24 @@ describe('official ACP provider contract (fake server)', () => {
     }
   });
 });
+
+describe('reasoning effort selection (fake server)', () => {
+  const echoed = async (reasoningEffort?: string) => {
+    const chunks = await collect(adapter('config-echo'), {
+      ...options(),
+      reasoningEffort: reasoningEffort as never,
+    });
+    return chunks
+      .filter((c) => c.type === 'text-delta')
+      .map((c) => c.text)
+      .join('');
+  };
+  it('forwards the DSH reasoning effort as the server thought_level', async () => {
+    expect(await echoed('max')).toBe('CFG=[{"configId":"thought_level","value":"xhigh"}]');
+    expect(await echoed('medium')).toBe('CFG=[{"configId":"thought_level","value":"medium"}]');
+  });
+  it('leaves the server default alone when DSH sends no effort or the level already matches', async () => {
+    expect(await echoed()).toBe('CFG=[]');
+    expect(await echoed('high')).toBe('CFG=[]');
+  });
+});

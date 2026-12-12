@@ -190,7 +190,7 @@ export class AntigravityAcpAdapter extends LlmAdapter {
             sessionId = session.sessionId;
             assertServerAcceptsImages(client.initializeResult, prepared);
             this.catalog = modelCatalog(session);
-            await client.selectModel(session, options.model, options.signal);
+            await client.selectModel(session, options.model, options.signal, options.reasoningEffort);
             this.generations++;
             const nativeTools = () => {
                 error = acpError('Antigravity attempted native agent tool activity. This provider supports text only; tools remain unavailable on this route.', 'ACP_NATIVE_TOOLS_UNSUPPORTED');

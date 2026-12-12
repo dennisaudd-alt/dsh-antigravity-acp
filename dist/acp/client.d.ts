@@ -26,7 +26,8 @@ export declare class AcpClient {
     newSession(signal?: AbortSignal, authenticate?: boolean, mcpServers?: McpServer[]): Promise<NewSessionResponse>;
     /** Claim a still-empty discovery session once. Sessions with MCP or prior prompts are excluded. */
     takeUnusedSession(): NewSessionResponse | undefined;
-    selectModel(session: NewSessionResponse, model: string, signal?: AbortSignal): Promise<void>;
+    selectModel(session: NewSessionResponse, model: string, signal?: AbortSignal, effort?: string): Promise<void>;
+    private chooseModel;
     prompt(sessionId: string, prompt: string | ContentBlock[], signal?: AbortSignal, timeoutMs?: number): Promise<PromptResponse>;
     logout(signal?: AbortSignal): Promise<void>;
     cancelAndReset(sessionId?: string): Promise<void>;

@@ -5,8 +5,9 @@ import type { ContentBlock as AcpContentBlock } from '@agentclientprotocol/sdk';
 import { imagesInPrompt, preparedImage, type PreparedImages } from './images.js';
 export function validateOptions(options: GenerateOptions, config: Config): void {
   // Host reasoning metadata and compaction/bootstrap callers pass reasoningEffort
-  // and maxTokens; ACP selects the thinking tier via the exact model ID and does
-  // not expose output token caps, so both are intentionally not forwarded.
+  // and maxTokens. reasoningEffort is applied through the server's thought_level option
+  // (AcpClient.selectModel), never in the prompt; ACP does not expose output token caps,
+  // so maxTokens is intentionally not forwarded.
   if (options.temperature !== undefined)
     throw acpError(
       'ACP does not expose temperature. Remove that request option; select an exact model ID for its reasoning tier.',

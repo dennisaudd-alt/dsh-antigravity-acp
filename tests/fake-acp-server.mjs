@@ -5,6 +5,7 @@ import { genMetadataRecord, writeConversation } from './gen-metadata-fixture.mjs
 const bridges = new Map(),
   replies = new Map();
 let prompts = 0;
+const configCalls = [];
 const variant = process.argv[2] ?? 'normal';
 // Optional conversation store, written like the official server's per-call usage.
 const conversations = process.argv[3];
@@ -29,6 +30,14 @@ const configOptions = [
       { value: 'fake-model', name: 'Fake Model' },
       { value: 'other-model', name: 'Other Model' },
     ],
+  },
+  {
+    id: 'thought_level',
+    name: 'Thinking Level',
+    category: 'thought_level',
+    type: 'select',
+    currentValue: 'high',
+    options: ['low', 'medium', 'high', 'xhigh'].map((value) => ({ value, name: value })),
   },
   {
     id: 'mode',
@@ -77,7 +86,10 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     bridges.set(sid, p.mcpServers);
     return ok({ sessionId: sid, configOptions });
   }
-  if (method === 'session/set_config_option') return ok({ configOptions });
+  if (method === 'session/set_config_option') {
+    configCalls.push({ configId: p.configId, value: p.value });
+    return ok({ configOptions });
+  }
   if (method === 'session/cancel') {
     cancelled.add(p.sessionId);
     if (variant !== 'ignore-cancel') {
@@ -110,6 +122,15 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       update(sid, {
         sessionUpdate: 'agent_message_chunk',
         content: { type: 'text', text: 'SEEN' + imageText },
+      });
+      ok({ stopReason: 'end_turn' });
+      return;
+    }
+    // Echo every config option the client changed so tests can prove what reached the server.
+    if (variant === 'config-echo') {
+      update(sid, {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: 'CFG=' + JSON.stringify(configCalls) },
       });
       ok({ stopReason: 'end_turn' });
       return;

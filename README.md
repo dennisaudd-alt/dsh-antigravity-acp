@@ -182,6 +182,8 @@ In addition to upstream `0.3.6`, this fork adds:
   - `DshMcpBridge.owns()` recognizes `agy` >= 1.5's `call_mcp_tool` payloads (`rawInput`/`args` with `ServerName: "dsh-bridge"` or `"dsh-bridge_<hex>"` for multi-session processes, and a registered `ToolName`) alongside `_meta.mcp`.
 - **Context windows, usage & conversation reuse:**
   - Declares per-family context windows (`contextWindow` / `contextWindows`) so DSH can plan compaction and model switches.
+  - Context windows follow what the server reports in `usage_update.size` (measured with agy 1.5.29): Gemini 1,048,576 and Claude 1,000,000 tokens.
+  - DSH's reasoning-effort picker is forwarded to the server's `thought_level` option (low/medium/high/xhigh) for models whose ID has no tier suffix.
   - Reports per-call `cacheReadTokens` from the server's conversation store and falls back to ACP context occupancy.
   - Keeps completed tool-turn ACP conversations resting across DSH turns (`maxIdleConversations`, `conversationIdleMs`) and skips full prompt rebuilds on tool resume.
 - **Prompt budgeting & DSH compatibility:**
@@ -207,7 +209,7 @@ inheritCustomizations: false
 You are a coding assistant. Use only `call_mcp_tool` on the `dsh-bridge` (or `dsh-bridge_*`) MCP server shown under `<mcp_servers>` to invoke DeepSeek Harness tools. Never call `list_resources`, `read_resource`, or `manage_task`. The tool parameter schemas are already provided in the conversation's system prompt.
 ```
 
-2. Point `llm-antigravity-acp` in your profile's `cordis.patch.yml` at `agy` with `--agent dsh-bridge` and declare the effort-suffixed Claude IDs you want in the picker:
+2. Point `llm-antigravity-acp` in your profile's `cordis.patch.yml` at `agy` with `--agent dsh-bridge`. `agy` 1.5.29 already announces `claude-sonnet-5-5` and `claude-opus-5-5`, and the effort comes from DSH's picker, so no `models` list is needed. Only older `agy` builds that do not announce Claude need the effort-suffixed IDs declared (listing them next to announced ones duplicates every Claude model in the picker):
 
 ```yaml
 - id: llm-antigravity-acp

@@ -12,8 +12,11 @@ describe('context window metadata for announced models', () => {
     expect(contextWindowFor('gemini-pro-agent', config)).toBe(1048576);
   });
 
-  it('declares a 200K-token window for Claude models', () => {
-    expect(contextWindowFor('claude-sonnet-4-5-thinking', config)).toBe(200000);
+  // The official server reports usage_update.size = 1000000 for Claude Sonnet 5.5
+  // (measured live with agy 1.5.29), not the 200K Claude has elsewhere.
+  it('declares a 1M-token window for Claude models, matching the server-reported size', () => {
+    expect(contextWindowFor('claude-sonnet-5-5', config)).toBe(1000000);
+    expect(contextWindowFor('claude-opus-5-5-high', config)).toBe(1000000);
   });
 
   it('declares a 128K-token window for GPT-OSS models', () => {
@@ -32,6 +35,6 @@ describe('context window metadata for announced models', () => {
     });
     expect(contextWindowFor('gemini-3.8-flash-high', custom)).toBe(900000);
     expect(contextWindowFor('some-future-model', custom)).toBe(500000);
-    expect(contextWindowFor('claude-sonnet-4-5', custom)).toBe(200000);
+    expect(contextWindowFor('claude-sonnet-5-5', custom)).toBe(1000000);
   });
 });

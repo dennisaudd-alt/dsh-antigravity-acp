@@ -6,7 +6,7 @@ import { aborted, acpError, classify } from './errors.js';
 import { methods, } from '@agentclientprotocol/sdk';
 import { connectTransport } from './transport.js';
 import { disposeProcess, resolveCommand, serverArgs } from './process.js';
-import { modelOption, selectValues } from '../models.js';
+import { modelOption, selectValues, thoughtLevelFor } from '../models.js';
 /** One process per adapter, serialized by the adapter. No credentials or history are persisted here. */
 export class AcpClient {
     config;
@@ -147,7 +147,20 @@ export class AcpClient {
         this.unusedSession = undefined;
         return session;
     }
-    async selectModel(session, model, signal) {
+    async selectModel(session, model, signal, effort) {
+        await this.chooseModel(session, model, signal);
+        // DSH's effort picker drives the server's thought_level unless the model ID pins a tier.
+        const level = thoughtLevelFor(model === 'server-default' ? this.config.defaultModel || model : model, effort, session);
+        const current = session.configOptions?.find((c) => c.id === level?.configId);
+        if (!level || current?.currentValue === level.value)
+            return;
+        await this.bounded(this.connection.agent.request(methods.agent.session.setConfigOption, {
+            sessionId: session.sessionId,
+            configId: level.configId,
+            value: level.value,
+        }), this.config.requestTimeoutMs, signal);
+    }
+    async chooseModel(session, model, signal) {
         const option = modelOption(session);
         const wanted = model === 'server-default' ? this.config.defaultModel : model || this.config.defaultModel;
         if (!wanted)

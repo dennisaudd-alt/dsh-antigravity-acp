@@ -244,7 +244,7 @@ export class ToolSessions {
             const descriptor = await b.bridge.start();
             const session = await client.newSession(b.controller.signal, true, [descriptor]);
             b.sessionId = session.sessionId;
-            await client.selectModel(session, o.model, b.controller.signal);
+            await client.selectModel(session, o.model, b.controller.signal, o.reasoningEffort);
             client.onUpdate = (event) => {
                 if (event.sessionId !== b.sessionId || b.done)
                     return;

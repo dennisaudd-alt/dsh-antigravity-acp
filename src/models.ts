@@ -16,9 +16,11 @@ export function modelOption(session: NewSessionResponse): SessionConfigOption | 
 }
 // The official server announces model IDs but no context capacity. DSH needs a
 // positive contextWindow to plan compaction (including on model switches).
+// Values mirror usage_update.size measured live with agy 1.5.29: Gemini 1048576 and
+// Claude 1000000 (Antigravity serves Claude with a 1M window, not the usual 200K).
 const FAMILY_WINDOWS: [RegExp, number][] = [
   [/gemini/i, 1048576],
-  [/claude/i, 200000],
+  [/claude/i, 1000000],
   [/gpt-oss/i, 131072],
 ];
 export function contextWindowFor(
@@ -42,4 +44,33 @@ export function modelCatalog(session: NewSessionResponse): { id: string; name: s
   const option = modelOption(session);
   if (option) return selectValues(option).map((c) => ({ id: c.value, name: c.name }));
   return []; // Never rely on the deprecated/unstable models extension.
+}
+
+// DSH reasoning efforts mapped onto the server's "thought_level" select. The server
+// has no "off", so it maps to the lowest level.
+const EFFORT_TO_LEVEL: Record<string, string> = {
+  off: 'low',
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  max: 'xhigh',
+};
+// Older catalogs encode the tier in the ID (claude-sonnet-5-5-low); those already pin it.
+const TIERED_MODEL_ID = /-(low|medium|high|xhigh)$/i;
+/**
+ * Server-side thinking level for a DSH reasoning effort, or undefined when nothing should
+ * be sent: no effort, tier-suffixed model ID, no thought_level option, or an unsupported level.
+ */
+export function thoughtLevelFor(
+  model: string,
+  effort: string | undefined,
+  session: NewSessionResponse,
+): { configId: string; value: string } | undefined {
+  const value = effort ? EFFORT_TO_LEVEL[effort] : undefined;
+  if (!value || TIERED_MODEL_ID.test(model)) return undefined;
+  const option =
+    session.configOptions?.find((c) => c.category === 'thought_level') ??
+    session.configOptions?.find((c) => c.id === 'thought_level');
+  if (!option || !selectValues(option).some((c) => c.value === value)) return undefined;
+  return { configId: option.id, value };
 }
