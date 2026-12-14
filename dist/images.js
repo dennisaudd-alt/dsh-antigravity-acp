@@ -53,6 +53,8 @@ export function requestImageTarget(ref) {
     return {
         ...fit(ref.width, ref.height, DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET),
         maxBytes: DEFAULT_REQUEST_IMAGE_MAX_BYTES,
+        maxImageBytes: DEFAULT_REQUEST_IMAGE_MAX_BYTES,
+        imageTargetBytes: DEFAULT_REQUEST_IMAGE_MAX_BYTES,
     };
 }
 const unsupported = (message) => acpError(message, 'UNSUPPORTED_CONTENT');

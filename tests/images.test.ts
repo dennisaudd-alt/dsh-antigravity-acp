@@ -18,6 +18,7 @@ import {
   requestImageTarget,
   type AttachmentStoreLike,
   type ImageAttachmentRefLike,
+  type ImageRequestTargetLike,
   type ImageHost,
 } from '../src/images.js';
 import { buildContinuationPromptBlocks, buildPromptBlocks } from '../src/prompt.js';
@@ -67,7 +68,7 @@ function fakeStore(
 ) {
   const calls: {
     ref: ImageAttachmentRefLike;
-    target: { width: number; height: number; maxBytes: number };
+    target: ImageRequestTargetLike;
   }[] = [];
   const store: AttachmentStoreLike = {
     async readImageRequest(r, target) {
@@ -132,10 +133,15 @@ describe('image preparation', () => {
       width: 640,
       height: 480,
       maxBytes: DEFAULT_REQUEST_IMAGE_MAX_BYTES,
+      maxImageBytes: DEFAULT_REQUEST_IMAGE_MAX_BYTES,
+      imageTargetBytes: DEFAULT_REQUEST_IMAGE_MAX_BYTES,
     });
     const big = requestImageTarget(ref('b', { width: 4000, height: 3000 }));
     expect(big.width * big.height).toBeLessThanOrEqual(DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET);
     expect(big.width / big.height).toBeCloseTo(4 / 3, 1);
+    expect(Number.isInteger(big.maxImageBytes) && big.maxImageBytes > 0).toBe(true);
+    expect(Number.isInteger(big.imageTargetBytes) && big.imageTargetBytes > 0).toBe(true);
+    expect(big.imageTargetBytes).toBeLessThanOrEqual(big.maxImageBytes);
   });
 
   it('projects offloaded images to text without reading them', async () => {

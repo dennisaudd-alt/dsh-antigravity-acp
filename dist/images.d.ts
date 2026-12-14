@@ -34,12 +34,18 @@ export interface RequestImageLike {
     width: number;
     height: number;
 }
+export interface ImageRequestTargetLike {
+    width: number;
+    height: number;
+    /** Legacy DSH 0.2.2-rc.* field. */
+    maxBytes: number;
+    /** DSH 0.3.0-rc.1+ hard per-image encoded byte cap. */
+    maxImageBytes: number;
+    /** DSH 0.3.0-rc.1+ preferred encoded byte target (<= maxImageBytes). */
+    imageTargetBytes: number;
+}
 export interface AttachmentStoreLike {
-    readImageRequest(ref: ImageAttachmentRefLike, target: {
-        width: number;
-        height: number;
-        maxBytes: number;
-    }, signal?: AbortSignal): Promise<RequestImageLike>;
+    readImageRequest(ref: ImageAttachmentRefLike, target: ImageRequestTargetLike, signal?: AbortSignal): Promise<RequestImageLike>;
     imageHostPath?(ref: ImageAttachmentRefLike): string | undefined;
 }
 /** Optional DSH services; absent outside DSH (CLI, tests) or without attachments. */
@@ -67,11 +73,7 @@ export interface PreparedImages {
     hasActiveImages: boolean;
 }
 export declare const noImages: (messages: readonly RequestMessage[]) => PreparedImages;
-export declare function requestImageTarget(ref: ImageAttachmentRefLike): {
-    maxBytes: number;
-    width: number;
-    height: number;
-};
+export declare function requestImageTarget(ref: ImageAttachmentRefLike): ImageRequestTargetLike;
 /**
  * Reads, normalizes and budgets every image of a request. Throws before any
  * process starts when images cannot be delivered, and with

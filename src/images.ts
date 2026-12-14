@@ -39,10 +39,20 @@ export interface RequestImageLike {
   width: number;
   height: number;
 }
+export interface ImageRequestTargetLike {
+  width: number;
+  height: number;
+  /** Legacy DSH 0.2.2-rc.* field. */
+  maxBytes: number;
+  /** DSH 0.3.0-rc.1+ hard per-image encoded byte cap. */
+  maxImageBytes: number;
+  /** DSH 0.3.0-rc.1+ preferred encoded byte target (<= maxImageBytes). */
+  imageTargetBytes: number;
+}
 export interface AttachmentStoreLike {
   readImageRequest(
     ref: ImageAttachmentRefLike,
-    target: { width: number; height: number; maxBytes: number },
+    target: ImageRequestTargetLike,
     signal?: AbortSignal,
   ): Promise<RequestImageLike>;
   imageHostPath?(ref: ImageAttachmentRefLike): string | undefined;
@@ -106,10 +116,12 @@ function fit(width: number, height: number, maxPixels: number) {
   return { width: w, height: h };
 }
 
-export function requestImageTarget(ref: ImageAttachmentRefLike) {
+export function requestImageTarget(ref: ImageAttachmentRefLike): ImageRequestTargetLike {
   return {
     ...fit(ref.width, ref.height, DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET),
     maxBytes: DEFAULT_REQUEST_IMAGE_MAX_BYTES,
+    maxImageBytes: DEFAULT_REQUEST_IMAGE_MAX_BYTES,
+    imageTargetBytes: DEFAULT_REQUEST_IMAGE_MAX_BYTES,
   };
 }
 
