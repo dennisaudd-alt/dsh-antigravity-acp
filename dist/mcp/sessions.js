@@ -268,7 +268,11 @@ export class ToolSessions {
                     if (allow)
                         return { outcome: { outcome: 'selected', optionId: allow.optionId } };
                 }
-                this.fail(b, acpError('Antigravity requested permission for a tool outside the DSH bridge.', 'ACP_NATIVE_TOOLS_UNSUPPORTED'));
+                // A permission request has not run anything: deny it and let the turn go on.
+                // The tool's later updates are ignored; a native tool_call that arrives
+                // without a denied request still aborts the turn (fail-closed).
+                if (request.sessionId === b.sessionId)
+                    b.trustedAcpIds.add(request.toolCall.toolCallId);
                 return { outcome: { outcome: 'cancelled' } };
             };
             return b;

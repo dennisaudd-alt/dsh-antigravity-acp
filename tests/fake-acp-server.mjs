@@ -135,6 +135,38 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       ok({ stopReason: 'end_turn' });
       return;
     }
+    // A native tool asks permission before any tool_call update: the client denies it
+    // and the model carries on, reporting how the denial reached the server.
+    if (variant === 'bridge-native-permission') {
+      const rid = 'permission-native';
+      const permission = new Promise((resolve) => replies.set(rid, resolve));
+      send({
+        id: rid,
+        method: 'session/request_permission',
+        params: {
+          sessionId: sid,
+          toolCall: {
+            toolCallId: 'native-cmd',
+            title: 'Run command',
+            kind: 'execute',
+            status: 'pending',
+          },
+          options: [{ optionId: 'allow', kind: 'allow_once', name: 'Allow' }],
+        },
+      });
+      const outcome = (await permission).outcome.outcome;
+      update(sid, {
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'native-cmd',
+        status: 'failed',
+      });
+      update(sid, {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: 'DENIED=' + outcome },
+      });
+      ok({ stopReason: 'end_turn' });
+      return;
+    }
     if (variant === 'bridge-native') {
       update(sid, {
         sessionUpdate: 'tool_call',

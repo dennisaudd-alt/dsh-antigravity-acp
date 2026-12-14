@@ -419,6 +419,18 @@ describe('DSH tool round trips over ACP + MCP', () => {
     });
     expect(adapter.diagnostics().activeToolSessions).toBe(0);
   });
+  it('denies a native permission request without aborting the turn', async () => {
+    // Requested in the issue #1 thread: the tool never ran, so the model can carry on.
+    const { adapter, options } = fixture('bridge-native-permission');
+    const cs = await collect(adapter, options);
+    const text = cs
+      .filter((c) => c.type === 'text-delta')
+      .map((c) => c.text)
+      .join('');
+    expect(text).toContain('DENIED=cancelled');
+    expect(cs.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } });
+    expect(adapter.diagnostics().activeToolSessions).toBe(0);
+  });
   it('requires server HTTP MCP support before attempting a tool generation', async () => {
     const { adapter, options } = fixture('normal');
     await expect(collect(adapter, options)).rejects.toMatchObject({ code: 'ACP_MCP_UNSUPPORTED' });
