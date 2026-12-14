@@ -13,6 +13,7 @@ export interface Config {
     promptBudgetBytes: number;
     conversationsDir: string;
     toolPolicy: 'bridge' | 'text-only' | 'reject';
+    nativeSearch: boolean;
     toolTimeoutMs: number;
     maxActiveToolSessions: number;
     idleProcessTimeoutMs: number;

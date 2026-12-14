@@ -1,3 +1,4 @@
+import { NativeSearchTracker } from '../acp/native-search.js';
 import { randomUUID } from 'node:crypto';
 import { type StreamChunk, type ToolCallBlock, type RequestMessage } from '@deepseek-ai/dsh-llm';
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess';
@@ -317,10 +318,12 @@ export class ToolSessions {
       const session = await client.newSession(b.controller.signal, true, [descriptor]);
       b.sessionId = session.sessionId;
       await client.selectModel(session, o.model, b.controller.signal, o.reasoningEffort);
+      const search = new NativeSearchTracker();
       client.onUpdate = (event) => {
         if (event.sessionId !== b.sessionId || b.done) return;
         const u = event.update;
         if (u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update') {
+          if (this.config.nativeSearch && search.accepts(u)) return;
           if (b.bridge.owns(u)) b.trustedAcpIds.add(u.toolCallId);
           else if (!b.trustedAcpIds.has(u.toolCallId))
             this.fail(

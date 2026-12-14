@@ -13,6 +13,7 @@ export interface Config {
   promptBudgetBytes: number;
   conversationsDir: string;
   toolPolicy: 'bridge' | 'text-only' | 'reject';
+  nativeSearch: boolean;
   toolTimeoutMs: number;
   maxActiveToolSessions: number;
   idleProcessTimeoutMs: number;
@@ -44,6 +45,10 @@ export const Config: z<Config> = z.object({
   // Empty means ~/.gemini/antigravity-acp/conversations of the current user.
   conversationsDir: z.string().default(''),
   toolPolicy: z.union(['bridge', 'text-only', 'reject'] as const).default('bridge'),
+  // Let agy's native Google web search run (an ACP tool_call of kind "search").
+  // It is read-only, never reaches DSH as a tool call and is only available when the
+  // agent declares search_web; every other native tool still aborts the turn.
+  nativeSearch: z.boolean().default(true),
   toolTimeoutMs: z.natural().default(900000),
   maxActiveToolSessions: z.natural().default(16),
   idleProcessTimeoutMs: z.natural().default(300000),

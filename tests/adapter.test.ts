@@ -184,6 +184,22 @@ describe('official ACP provider contract (fake server)', () => {
       code: 'ACP_NATIVE_TOOLS_UNSUPPORTED',
     });
   });
+  it('lets the native Google web search run on the text-only route', async () => {
+    const chunks = await collect(adapter('bridge-native-search'));
+    expect(
+      chunks
+        .filter((c) => c.type === 'text-delta')
+        .map((c) => c.text)
+        .join(''),
+    ).toBe('FOUND');
+  });
+  it('rejects the native web search on the text-only route when nativeSearch is off', async () => {
+    await expect(
+      collect(adapter('bridge-native-search', { nativeSearch: false })),
+    ).rejects.toMatchObject({
+      code: 'ACP_NATIVE_TOOLS_UNSUPPORTED',
+    });
+  });
   it('denies permission requests and explains text-only limitation', async () => {
     await expect(collect(adapter('permission'))).rejects.toMatchObject({
       code: 'ACP_NATIVE_TOOLS_UNSUPPORTED',

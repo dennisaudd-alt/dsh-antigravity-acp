@@ -431,6 +431,24 @@ describe('DSH tool round trips over ACP + MCP', () => {
     expect(cs.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } });
     expect(adapter.diagnostics().activeToolSessions).toBe(0);
   });
+  it('lets the native Google web search run without a DSH tool call', async () => {
+    const { adapter, options } = fixture('bridge-native-search');
+    const cs = await collect(adapter, options);
+    expect(cs.some((c) => c.type === 'tool-call-delta')).toBe(false);
+    expect(
+      cs
+        .filter((c) => c.type === 'text-delta')
+        .map((c) => c.text)
+        .join(''),
+    ).toBe('FOUND');
+    expect(cs.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } });
+  });
+  it('refuses the native web search when nativeSearch is turned off', async () => {
+    const { adapter, options } = fixture('bridge-native-search', { nativeSearch: false });
+    await expect(collect(adapter, options)).rejects.toMatchObject({
+      code: 'ACP_NATIVE_TOOLS_UNSUPPORTED',
+    });
+  });
   it('requires server HTTP MCP support before attempting a tool generation', async () => {
     const { adapter, options } = fixture('normal');
     await expect(collect(adapter, options)).rejects.toMatchObject({ code: 'ACP_MCP_UNSUPPORTED' });

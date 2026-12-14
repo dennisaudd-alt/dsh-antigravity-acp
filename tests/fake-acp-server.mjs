@@ -167,6 +167,18 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       ok({ stopReason: 'end_turn' });
       return;
     }
+    // agy's native web search: a kind "search" tool_call that runs without a permission prompt.
+    if (variant === 'bridge-native-search') {
+      const call = { toolCallId: 'search-1', title: '"node lts" on Web', kind: 'search' };
+      update(sid, { sessionUpdate: 'tool_call', ...call, status: 'in_progress' });
+      update(sid, { sessionUpdate: 'tool_call_update', ...call, status: 'completed' });
+      update(sid, {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: 'FOUND' },
+      });
+      ok({ stopReason: 'end_turn' });
+      return;
+    }
     if (variant === 'bridge-native') {
       update(sid, {
         sessionUpdate: 'tool_call',

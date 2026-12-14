@@ -151,29 +151,30 @@ Defaults need no changes. An advanced profile patch targets the existing row:
     toolTimeoutMs: 900000
 ```
 
-| Option                | Default         | Meaning                                                                       |
-| --------------------- | --------------- | ----------------------------------------------------------------------------- |
-| provider              | antigravity-acp | DSH provider route                                                            |
-| command               | empty           | Existing server discovery, then automatic download                            |
-| autoInstall           | true            | Provision Google's server when missing                                        |
-| installTimeoutMs      | 180000          | Download/extraction deadline                                                  |
-| args                  | []              | Extra argv; never interpreted as shell text                                   |
-| auth                  | oauth-personal  | Official authentication method                                                |
-| defaultModel          | empty           | Exact announced ID; empty uses server default                                 |
-| models                | []              | Additional IDs (selected via `session/set_model` when not in `configOptions`) |
-| toolPolicy            | bridge          | Automatic DSH MCP bridge; text-only omits tools; reject refuses tool schemas  |
-| timeoutMs             | 600000          | Active model segment deadline, paused during tool execution                   |
-| toolTimeoutMs         | 900000          | Deadline waiting for DSH tool results/approval                                |
-| maxActiveToolSessions | 16              | Bounded concurrent unfinished tool turns                                      |
-| idleProcessTimeoutMs  | 300000          | Keep up to two completed server processes ready between turns                 |
-| requestTimeoutMs      | 30000           | Protocol setup/config deadline                                                |
-| authTimeoutMs         | 600000          | Official browser authorization deadline                                       |
-| cancelGraceMs         | 1500            | Bound for sending ACP cancel                                                  |
-| disposeGraceMs        | 3000            | Managed process EOF grace                                                     |
-| maxSessionsPerProcess | 100             | Recycle retained processes between ACP sessions                               |
-| maxIdleConversations  | 2               | Completed tool-turn sessions kept for the next turn; 0 disables reuse         |
-| conversationIdleMs    | 900000          | How long a completed session waits for its next DSH turn                      |
-| conversationsDir      | empty           | Server conversation stores read for usage; empty probes the default locations |
+| Option                | Default         | Meaning                                                                            |
+| --------------------- | --------------- | ---------------------------------------------------------------------------------- |
+| provider              | antigravity-acp | DSH provider route                                                                 |
+| command               | empty           | Existing server discovery, then automatic download                                 |
+| autoInstall           | true            | Provision Google's server when missing                                             |
+| installTimeoutMs      | 180000          | Download/extraction deadline                                                       |
+| args                  | []              | Extra argv; never interpreted as shell text                                        |
+| auth                  | oauth-personal  | Official authentication method                                                     |
+| defaultModel          | empty           | Exact announced ID; empty uses server default                                      |
+| models                | []              | Additional IDs (selected via `session/set_model` when not in `configOptions`)      |
+| toolPolicy            | bridge          | Automatic DSH MCP bridge; text-only omits tools; reject refuses tool schemas       |
+| nativeSearch          | true            | Let agy's native Google web search run (see below); other native tools still abort |
+| timeoutMs             | 600000          | Active model segment deadline, paused during tool execution                        |
+| toolTimeoutMs         | 900000          | Deadline waiting for DSH tool results/approval                                     |
+| maxActiveToolSessions | 16              | Bounded concurrent unfinished tool turns                                           |
+| idleProcessTimeoutMs  | 300000          | Keep up to two completed server processes ready between turns                      |
+| requestTimeoutMs      | 30000           | Protocol setup/config deadline                                                     |
+| authTimeoutMs         | 600000          | Official browser authorization deadline                                            |
+| cancelGraceMs         | 1500            | Bound for sending ACP cancel                                                       |
+| disposeGraceMs        | 3000            | Managed process EOF grace                                                          |
+| maxSessionsPerProcess | 100             | Recycle retained processes between ACP sessions                                    |
+| maxIdleConversations  | 2               | Completed tool-turn sessions kept for the next turn; 0 disables reuse              |
+| conversationIdleMs    | 900000          | How long a completed session waits for its next DSH turn                           |
+| conversationsDir      | empty           | Server conversation stores read for usage; empty probes the default locations      |
 
 Discovery order: command, AGY_ACP_BIN, PATH, known user directories, automatic
 installation. Explicit overrides are authoritative; broken paths fail clearly.
@@ -239,6 +240,16 @@ You are a coding assistant. Use only `call_mcp_tool` on the `dsh-bridge` (or `ds
       - claude-opus-5-5-medium
       - claude-opus-5-5-high
 ```
+
+### Google web search with `agy`
+
+With the tool-less agent above the model can only call DSH tools. To also let it use Antigravity's native Google web search, add `search_web` to the agent's tools (keep the rest of the file as it is):
+
+```markdown
+tools: [search_web]
+```
+
+and add this sentence to the prompt body: `You may also use the native search_web tool for current information.` The plugin accepts that tool because `nativeSearch` is on by default: agy announces it as an ACP `tool_call` of kind `search`, it runs read-only without a permission prompt, and it never reaches DSH as a tool call, so DSH's approvals do not apply to it and only the model's final answer is recorded in DSH history. Queries go to Google through your Antigravity account. Every other native tool (including `read_url_content`) still aborts the turn with `ACP_NATIVE_TOOLS_UNSUPPORTED`; set `nativeSearch: false` to refuse the search tool too. Native tools that also announce kind `search` (for example a code search) would be accepted as well, so do not add them to this agent.
 
 ## Remaining protocol limits
 

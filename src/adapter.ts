@@ -1,3 +1,4 @@
+import { NativeSearchTracker } from './acp/native-search.js';
 import {
   LlmAdapter,
   ReasoningEffortId,
@@ -243,12 +244,14 @@ export class AntigravityAcpAdapter extends LlmAdapter {
         wake?.();
       };
       client.onPermission = nativeTools;
+      const search = new NativeSearchTracker();
       client.onUpdate = (event) => {
         if (event.sessionId !== sessionId || done) return;
         if (
           event.update.sessionUpdate === 'tool_call' ||
           event.update.sessionUpdate === 'tool_call_update'
         ) {
+          if (this.config.nativeSearch && search.accepts(event.update)) return;
           nativeTools();
           return;
         }
