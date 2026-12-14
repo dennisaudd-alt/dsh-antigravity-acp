@@ -148,3 +148,29 @@ it('works with zero plugin configuration: automatic download, Google authenticat
     await rm(home, { recursive: true, force: true });
   }
 });
+
+it('applies the medium default thought level when DSH sends no reasoning effort', async () => {
+  const ctx = new Context();
+  try {
+    await ctx.plugin(LlmRuntime);
+    await ctx.plugin(LocalSubprocessRuntime);
+    await ctx.plugin(
+      plugin,
+      resolveConfig({
+        command: process.execPath,
+        args: [fileURLToPath(new URL('./fake-acp-server.mjs', import.meta.url)), 'config-echo'],
+      }),
+    );
+    await ctx.llm.listModels('antigravity-acp');
+    let text = '';
+    for await (const chunk of ctx.llm.stream({
+      provider: 'antigravity-acp',
+      model: 'fake-model',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }],
+    }))
+      if (chunk.type === 'text-delta') text += chunk.text;
+    expect(text).toBe('CFG=[{"configId":"thought_level","value":"medium"}]');
+  } finally {
+    await ctx.fiber.dispose();
+  }
+});

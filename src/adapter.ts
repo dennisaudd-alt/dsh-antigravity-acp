@@ -24,12 +24,17 @@ import type { AcpGenerateOptions as GenerateOptions } from './request.js';
  * host throws UNSUPPORTED_REASONING_EFFORT for any effort, including `off`.
  *
  * Antigravity encodes the thinking level into the model ID suffix
- * (`-low` / `-medium` / `-high`) and this adapter never consumes
- * `options.reasoningEffort`, so a full host-neutral effort list is declared
- * purely to satisfy the host contract. See
- * https://github.com/dannndouglas/dsh-antigravity-acp/issues/1
+ * (`-low` / `-medium` / `-high`) on older servers, and newer ones (agy >= 1.5)
+ * expose a separate `thought_level` option instead. The effort list is host-neutral;
+ * `selectModel` forwards it to `thought_level` only for models without a tier suffix.
+ * See https://github.com/dannndouglas/dsh-antigravity-acp/issues/1
+ *
+ * `defaultEffort` is what DSH sends when the user leaves the picker on "Default".
+ * It is medium for every model: Gemini 4 servers start at `high`, which is slower
+ * and costlier than most turns need. Models pinned by a suffix ignore it.
  */
 const REASONING_META = {
+  defaultEffort: ReasoningEffortId('medium'),
   efforts: [
     { id: ReasoningEffortId('off'), name: 'Off' },
     { id: ReasoningEffortId('low'), name: 'Low' },

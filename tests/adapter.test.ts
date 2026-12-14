@@ -58,6 +58,14 @@ describe('official ACP provider contract (fake server)', () => {
       });
     }
   });
+  it('declares medium as the default reasoning effort for every model, including server-default', async () => {
+    const a = adapter('normal', { models: ['configured-model'] });
+    const models = await a.listModels('antigravity-acp');
+    expect(models.length).toBeGreaterThan(1);
+    for (const model of [...models, await a.resolveModel('antigravity-acp', 'server-default')]) {
+      expect(model).toMatchObject({ reasoning: { defaultEffort: 'medium' } });
+    }
+  });
   it('discovers server model IDs and declares image input when the server opts in', async () => {
     const a = adapter();
     expect(await a.listModels('antigravity-acp')).toEqual(
