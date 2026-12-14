@@ -173,7 +173,7 @@ Defaults need no changes. An advanced profile patch targets the existing row:
 | maxSessionsPerProcess | 100             | Recycle retained processes between ACP sessions                               |
 | maxIdleConversations  | 2               | Completed tool-turn sessions kept for the next turn; 0 disables reuse         |
 | conversationIdleMs    | 900000          | How long a completed session waits for its next DSH turn                      |
-| conversationsDir      | empty           | Server conversation stores read for usage; empty is the default location      |
+| conversationsDir      | empty           | Server conversation stores read for usage; empty probes the default locations |
 
 Discovery order: command, AGY_ACP_BIN, PATH, known user directories, automatic
 installation. Explicit overrides are authoritative; broken paths fail clearly.
@@ -262,8 +262,9 @@ You are a coding assistant. Use only `call_mcp_tool` on the `dsh-bridge` (or `ds
 - Usage and cache hits: ACP streams only usage_update (context occupancy) and the
   official server sends no per-turn usage, so cache hits never reach the wire.
   Right before finish the plugin reads the latest model call of the session from
-  the server's own store (`conversationsDir`, default
-  `~/.gemini/antigravity-acp/conversations/<sessionId>.db`, table
+  the server's own store (`conversationsDir`; empty probes
+  `~/.gemini/antigravity-acp/conversations/<sessionId>.db` and, for `command: agy`,
+  `~/.gemini/antigravity-cli/conversations/<sessionId>.db`, table
   `gen_metadata`) and reports uncached input, `cacheReadTokens`, output and
   reasoning, which feeds DSH's `/cost` cache hit rate. It reports the latest
   call only, so a turn where the agent made several calls undercounts totals.

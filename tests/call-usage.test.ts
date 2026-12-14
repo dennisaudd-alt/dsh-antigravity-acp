@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { SessionUpdate } from '@agentclientprotocol/sdk';
 import { EventMapper } from '../src/acp/events.js';
-import { readLastCallUsage } from '../src/acp/usage-store.js';
+import { lastCallUsage, readLastCallUsage } from '../src/acp/usage-store.js';
 // @ts-expect-error -- plain .mjs fixture shared with the fake ACP server.
 import { genMetadataRecord, writeConversation } from './gen-metadata-fixture.mjs';
 
@@ -191,5 +191,52 @@ describe('read-only access to WAL stores (SQLITE_CANTOPEN fallback)', () => {
       .run(1, record, record.length);
     writer.close(); // clean close checkpoints and removes -wal/-shm
     expect(readLastCallUsage(dir, sessionId)).toEqual(expectUsage);
+  });
+});
+
+describe('default conversation store location', () => {
+  const usage = { input: 4096, output: 128, cacheRead: 30000, reasoning: 40 };
+  const expected = {
+    inputTokens: 4096,
+    outputTokens: 128,
+    cacheReadTokens: 30000,
+    reasoningTokens: 40,
+  };
+  const homeWith = (folder: string, sessionId: string) => {
+    const home = store();
+    const dir = join(home, '.gemini', folder, 'conversations');
+    mkdirSync(dir, { recursive: true });
+    writeConversation(dir, sessionId, [genMetadataRecord(usage)]);
+    return home;
+  };
+
+  it('reads the official ACP server folder by default', () => {
+    expect(lastCallUsage('', 'acp-session', homeWith('antigravity-acp', 'acp-session'))).toEqual(
+      expected,
+    );
+  });
+
+  it('reads the agy CLI folder when the session lives there (command: agy)', () => {
+    expect(lastCallUsage('', 'cli-session', homeWith('antigravity-cli', 'cli-session'))).toEqual(
+      expected,
+    );
+  });
+
+  it('prefers the folder that holds the session when both folders exist', () => {
+    const home = homeWith('antigravity-acp', 'other-session');
+    const cli = join(home, '.gemini', 'antigravity-cli', 'conversations');
+    mkdirSync(cli, { recursive: true });
+    writeConversation(cli, 'mine', [genMetadataRecord(usage)]);
+    expect(lastCallUsage('', 'mine', home)).toEqual(expected);
+  });
+
+  it('returns nothing when neither default folder holds the session', () => {
+    expect(lastCallUsage('', 'absent', homeWith('antigravity-acp', 'other'))).toBeUndefined();
+  });
+
+  it('uses only the configured folder when conversationsDir is set', () => {
+    const configured = store();
+    const home = homeWith('antigravity-cli', 'cli-session');
+    expect(lastCallUsage(configured, 'cli-session', home)).toBeUndefined();
   });
 });

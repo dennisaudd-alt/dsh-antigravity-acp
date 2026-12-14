@@ -9,17 +9,34 @@ import type { TokenUsage } from '@deepseek-ai/dsh-llm';
  * Where the official server keeps one SQLite store per ACP session
  * (`<sessionId>.db`), relative to the home of the user running it.
  */
-export function defaultConversationsDir(): string {
-  return join(homedir(), '.gemini', 'antigravity-acp', 'conversations');
+export function defaultConversationsDir(home: string = homedir()): string {
+  return join(home, '.gemini', 'antigravity-acp', 'conversations');
 }
 
-/** Per-call usage of a session, from the configured store or the default one. */
+/**
+ * Every default store location. `agy acp` (command: agy) keeps its sessions in the
+ * CLI app-data folder instead of the standalone server's one.
+ */
+export function defaultConversationsDirs(home: string = homedir()): string[] {
+  return [defaultConversationsDir(home), join(home, '.gemini', 'antigravity-cli', 'conversations')];
+}
+
+/**
+ * Per-call usage of a session. A configured folder is the only one read; otherwise
+ * each default folder is probed and the one that holds the session wins.
+ */
 export function lastCallUsage(
   configuredDir: string,
   sessionId: string | undefined,
+  home: string = homedir(),
 ): TokenUsage | undefined {
   if (!sessionId) return undefined;
-  return readLastCallUsage(configuredDir || defaultConversationsDir(), sessionId);
+  if (configuredDir) return readLastCallUsage(configuredDir, sessionId);
+  for (const dir of defaultConversationsDirs(home)) {
+    const usage = readLastCallUsage(dir, sessionId);
+    if (usage) return usage;
+  }
+  return undefined;
 }
 
 // Real ids are UUIDs; anything with separators or dots is never a store name.
