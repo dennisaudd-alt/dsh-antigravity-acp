@@ -150,8 +150,7 @@ function* fields(buf: Uint8Array): Generator<Field> {
 }
 
 function field(buf: Uint8Array, number: number): Uint8Array | undefined {
-  for (const f of fields(buf))
-    if (f.number === number && f.bytes) return f.bytes;
+  for (const f of fields(buf)) if (f.number === number && f.bytes) return f.bytes;
   return undefined;
 }
 

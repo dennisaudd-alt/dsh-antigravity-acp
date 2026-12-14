@@ -97,7 +97,9 @@ describe('read-only access to WAL stores (Windows -shm regression)', () => {
     reasoningTokens: 40,
   };
   /** A store whose writer stays open in WAL mode, as agy does while a turn runs. */
-  const writeWalStore = (dir: string): { sessionId: string; keepAlive: InstanceType<typeof DatabaseSync> } => {
+  const writeWalStore = (
+    dir: string,
+  ): { sessionId: string; keepAlive: InstanceType<typeof DatabaseSync> } => {
     const sessionId = 'wal-store';
     // Both records carry the same usage: whether a reader sees the main DB
     // file (immutable reads ignore the WAL) or the WAL, the usage matches.
