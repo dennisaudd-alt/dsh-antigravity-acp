@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 /**
  * Where the official server keeps one SQLite store per ACP session
  * (`<sessionId>.db`), relative to the home of the user running it.
@@ -17,6 +18,49 @@ export function lastCallUsage(configuredDir, sessionId) {
 }
 // Real ids are UUIDs; anything with separators or dots is never a store name.
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+// SQLite primary result code for SQLITE_CANTOPEN; extended codes (e.g.
+// SQLITE_CANTOPEN_ISDIR = 526) keep 14 in their low 8 bits.
+const SQLITE_CANTOPEN = 14;
+function isCantOpenError(error) {
+    if (!error || typeof error !== 'object')
+        return false;
+    const errcode = error.errcode;
+    if (typeof errcode === 'number')
+        return (errcode & 0xff) === SQLITE_CANTOPEN;
+    const message = error.message;
+    return (typeof message === 'string' && /SQLITE_CANTOPEN|unable to open database file/i.test(message));
+}
+/**
+ * Open a session store in read-only mode without disturbing the writer.
+ *
+ * On Windows (and read-only directories on POSIX), a store with an active
+ * write-ahead log cannot create its `-shm` sidecar in read-only mode: opening
+ * succeeds but the first query fails with SQLITE_CANTOPEN ("unable to open
+ * database file"). Probe the schema once and, only on SQLITE_CANTOPEN, reopen
+ * through an immutable URI. Because `immutable=1` ignores uncheckpointed
+ * `-wal` pages, it is strictly a last resort when plain read-only access
+ * fails.
+ */
+function openReadOnly(file) {
+    let db;
+    try {
+        db = new DatabaseSync(file, { readOnly: true });
+        db.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get();
+        return db;
+    }
+    catch (openError) {
+        try {
+            db?.close();
+        }
+        catch {
+            // Already closed or never opened.
+        }
+        if (!isCantOpenError(openError))
+            throw openError;
+        const uri = `${pathToFileURL(file).href}?mode=ro&immutable=1`;
+        return new DatabaseSync(uri, { readOnly: true });
+    }
+}
 /**
  * Usage of the latest model call of an ACP session, read from the official
  * server's conversation store.
@@ -38,7 +82,7 @@ export function readLastCallUsage(dir, sessionId) {
         return undefined;
     let db;
     try {
-        db = new DatabaseSync(file, { readOnly: true });
+        db = openReadOnly(file);
         const row = db.prepare('SELECT data FROM gen_metadata ORDER BY idx DESC LIMIT 1').get();
         if (!(row?.data instanceof Uint8Array))
             return undefined;

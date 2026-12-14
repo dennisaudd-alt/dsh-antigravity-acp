@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { SessionUpdate } from '@agentclientprotocol/sdk';
 import { EventMapper } from '../src/acp/events.js';
 import { readLastCallUsage } from '../src/acp/usage-store.js';
@@ -85,5 +86,110 @@ describe('usage chunk emitted before finish', () => {
     expect(mapper.usage(undefined)).toEqual([
       { type: 'usage', usage: { inputTokens: 22548, outputTokens: 0 } },
     ]);
+  });
+});
+
+describe('read-only access to WAL stores (SQLITE_CANTOPEN fallback)', () => {
+  const expectUsage = {
+    inputTokens: 4096,
+    outputTokens: 128,
+    cacheReadTokens: 30000,
+    reasoningTokens: 40,
+  };
+
+  /**
+   * Create a WAL store and snapshot its `.db` + `-wal` files (without `-shm`)
+   * into a separate directory with no live in-process writer holding the
+   * copied store open, so SQLite cannot reuse in-process `-shm` state.
+   */
+  const snapshotWalWithoutShm = (targetDir: string, sessionId = 'wal-store'): string => {
+    const srcDir = store();
+    const record = genMetadataRecord({
+      input: 4096,
+      output: 128,
+      cacheRead: 30000,
+      reasoning: 40,
+    });
+    writeConversation(srcDir, sessionId, [record]);
+    const srcFile = join(srcDir, `${sessionId}.db`);
+    const writer = new DatabaseSync(srcFile);
+    try {
+      writer.exec("PRAGMA journal_mode = 'wal'");
+      writer
+        .prepare('INSERT INTO gen_metadata (idx, data, size) VALUES (?, ?, ?)')
+        .run(1, record, record.length);
+      // Checkpoint so the committed page is in the main .db file (readable
+      // under immutable=1), then write one more row so -wal is non-empty and
+      // SQLite requires a -shm sidecar on plain read-only open.
+      writer.exec('PRAGMA wal_checkpoint(PASSIVE)');
+      writer
+        .prepare('INSERT INTO gen_metadata (idx, data, size) VALUES (?, ?, ?)')
+        .run(2, record, record.length);
+      copyFileSync(srcFile, join(targetDir, `${sessionId}.db`));
+      copyFileSync(`${srcFile}-wal`, join(targetDir, `${sessionId}.db-wal`));
+    } finally {
+      writer.close();
+    }
+    return sessionId;
+  };
+
+  const probePlainReadOnly = (file: string): void => {
+    const plain = new DatabaseSync(file, { readOnly: true });
+    try {
+      plain.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get();
+    } finally {
+      plain.close();
+    }
+  };
+
+  it.runIf(process.platform === 'win32')(
+    'falls back to immutable URI when -shm cannot be created on plain read-only open',
+    () => {
+      const dir = store();
+      const sessionId = snapshotWalWithoutShm(dir);
+      const file = join(dir, `${sessionId}.db`);
+      // On Windows, a directory at the sidecar path blocks -shm creation and
+      // raises SQLITE_CANTOPEN_ISDIR (errcode & 0xff === 14). POSIX is covered
+      // by the read-only directory test below because SQLite on Linux still
+      // opens the store read-only when -shm is a directory.
+      mkdirSync(`${file}-shm`);
+      expect(() => probePlainReadOnly(file)).toThrow(/unable to open database file/i);
+      expect(readLastCallUsage(dir, sessionId)).toEqual(expectUsage);
+    },
+  );
+
+  it.runIf(process.platform !== 'win32' && process.getuid?.() !== 0)(
+    'falls back to immutable URI in a read-only POSIX directory with missing -shm',
+    () => {
+      const dir = store();
+      const sessionId = snapshotWalWithoutShm(dir);
+      const file = join(dir, `${sessionId}.db`);
+      chmodSync(dir, 0o500);
+      try {
+        expect(() => probePlainReadOnly(file)).toThrow(/unable to open database file/i);
+        expect(readLastCallUsage(dir, sessionId)).toEqual(expectUsage);
+      } finally {
+        chmodSync(dir, 0o700);
+      }
+    },
+  );
+
+  it('reads a WAL store whose sidecars are already checkpointed away', () => {
+    const dir = store();
+    const sessionId = 'wal-checkpointed';
+    const record = genMetadataRecord({
+      input: 4096,
+      output: 128,
+      cacheRead: 30000,
+      reasoning: 40,
+    });
+    writeConversation(dir, sessionId, [record]);
+    const writer = new DatabaseSync(join(dir, `${sessionId}.db`));
+    writer.exec("PRAGMA journal_mode = 'wal'");
+    writer
+      .prepare('INSERT INTO gen_metadata (idx, data, size) VALUES (?, ?, ?)')
+      .run(1, record, record.length);
+    writer.close(); // clean close checkpoints and removes -wal/-shm
+    expect(readLastCallUsage(dir, sessionId)).toEqual(expectUsage);
   });
 });
