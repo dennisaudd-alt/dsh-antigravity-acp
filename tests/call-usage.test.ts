@@ -142,16 +142,21 @@ describe('read-only access to WAL stores (SQLITE_CANTOPEN fallback)', () => {
     }
   };
 
-  it('falls back to immutable URI when -shm cannot be created on plain read-only open', () => {
-    const dir = store();
-    const sessionId = snapshotWalWithoutShm(dir);
-    const file = join(dir, `${sessionId}.db`);
-    // Block -shm creation cross-platform with a directory at the sidecar path
-    // so SQLite raises SQLITE_CANTOPEN_ISDIR (errcode & 0xff === 14).
-    mkdirSync(`${file}-shm`);
-    expect(() => probePlainReadOnly(file)).toThrow(/unable to open database file/i);
-    expect(readLastCallUsage(dir, sessionId)).toEqual(expectUsage);
-  });
+  it.runIf(process.platform === 'win32')(
+    'falls back to immutable URI when -shm cannot be created on plain read-only open',
+    () => {
+      const dir = store();
+      const sessionId = snapshotWalWithoutShm(dir);
+      const file = join(dir, `${sessionId}.db`);
+      // On Windows, a directory at the sidecar path blocks -shm creation and
+      // raises SQLITE_CANTOPEN_ISDIR (errcode & 0xff === 14). POSIX is covered
+      // by the read-only directory test below because SQLite on Linux still
+      // opens the store read-only when -shm is a directory.
+      mkdirSync(`${file}-shm`);
+      expect(() => probePlainReadOnly(file)).toThrow(/unable to open database file/i);
+      expect(readLastCallUsage(dir, sessionId)).toEqual(expectUsage);
+    },
+  );
 
   it.runIf(process.platform !== 'win32' && process.getuid?.() !== 0)(
     'falls back to immutable URI in a read-only POSIX directory with missing -shm',
