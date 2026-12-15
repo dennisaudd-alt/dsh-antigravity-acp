@@ -86,7 +86,10 @@ describe('local MCP bridge', () => {
     expect(bridge.owns({ _meta: { mcp: { server: 'evil', tool: name } } })).toBe(false);
     expect(bridge.owns({ title: `dsh-bridge_${name}` })).toBe(false);
     expect(
-      bridge.owns({ name: 'call_mcp_tool', rawInput: { ServerName: 'dsh-bridge', ToolName: name } }),
+      bridge.owns({
+        name: 'call_mcp_tool',
+        rawInput: { ServerName: 'dsh-bridge', ToolName: name },
+      }),
     ).toBe(true);
     expect(
       bridge.owns({
@@ -127,5 +130,24 @@ describe('local MCP bridge', () => {
           async () => ({ content: [] }),
         ),
     ).toThrow();
+  });
+  it('disables keep-alive and requestTimeout to avoid WSAECONNRESET on long or pooled calls', async () => {
+    const { bridge, descriptor } = await fixture();
+    const server = (
+      bridge as unknown as { http: { requestTimeout: number; keepAliveTimeout: number } }
+    ).http;
+    expect(server.requestTimeout).toBe(0);
+    expect(server.keepAliveTimeout).toBe(0);
+    const res = await fetch(descriptor.url, {
+      method: 'POST',
+      headers: {
+        ...Object.fromEntries(descriptor.headers.map((h) => [h.name, h.value])),
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('connection')?.toLowerCase()).toBe('close');
   });
 });
