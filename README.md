@@ -163,6 +163,7 @@ Defaults need no changes. An advanced profile patch targets the existing row:
 | models                | []              | Additional IDs (selected via `session/set_model` when not in `configOptions`)      |
 | toolPolicy            | bridge          | Automatic DSH MCP bridge; text-only omits tools; reject refuses tool schemas       |
 | nativeSearch          | true            | Let agy's native Google web search run (see below); other native tools still abort |
+| nativeImageGen        | true            | Let agy's native `generate_image` (Nano Banana) run when declared by the agent     |
 | timeoutMs             | 600000          | Active model segment deadline, paused during tool execution                        |
 | toolTimeoutMs         | 900000          | Deadline waiting for DSH tool results/approval                                     |
 | maxActiveToolSessions | 16              | Bounded concurrent unfinished tool turns                                           |
@@ -250,6 +251,16 @@ tools: [search_web]
 ```
 
 and add this to the prompt body: `For any web search or lookup of current information, call the native search_web tool directly. Do not use DSH's web_search for that.` Without an explicit preference, models often pick DSH's own `web_search` (a separate API with its own credentials and balance) over the native tool The plugin accepts that tool because `nativeSearch` is on by default: agy announces it as an ACP `tool_call` of kind `search`, it runs read-only without a permission prompt, and it never reaches DSH as a tool call, so DSH's approvals do not apply to it and only the model's final answer is recorded in DSH history. Queries go to Google through your Antigravity account. Every other native tool (including `read_url_content`) still aborts the turn with `ACP_NATIVE_TOOLS_UNSUPPORTED`; set `nativeSearch: false` to refuse the search tool too. Native tools that also announce kind `search` (for example a code search) would be accepted as well, so do not add them to this agent.
+
+### Image generation (Nano Banana) with `agy`
+
+To also allow Antigravity's native `generate_image` tool (powered by Nano Banana), include it in the agent's `tools` list:
+
+```markdown
+tools: [search_web, generate_image]
+```
+
+Because `nativeImageGen` is on by default, the plugin accepts ACP `tool_call` updates whose `name` is strictly `generate_image` (other `kind: "other"` native tools such as `invoke_subagent` still abort with `ACP_NATIVE_TOOLS_UNSUPPORTED`). `agy` saves generated images under `~/.gemini/antigravity-cli/brain/<session-id>/` without a permission prompt; the model can then copy or present the file in the DSH workspace with DSH tools. Set `nativeImageGen: false` to refuse `generate_image` as well.
 
 ## Remaining protocol limits
 

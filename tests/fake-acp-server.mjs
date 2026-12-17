@@ -179,6 +179,41 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       ok({ stopReason: 'end_turn' });
       return;
     }
+    // agy's native Nano Banana image generation: kind "other" with name "generate_image".
+    if (variant === 'bridge-native-image-gen') {
+      update(sid, {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'img-1',
+        name: 'generate_image',
+        kind: 'other',
+        title: 'Run generate_image',
+        args: { Prompt: 'a black cat on a sidewalk' },
+        rawInput: { Prompt: 'a black cat on a sidewalk' },
+        status: 'in_progress',
+      });
+      update(sid, {
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'img-1',
+        status: 'completed',
+      });
+      update(sid, {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: 'GENERATED' },
+      });
+      ok({ stopReason: 'end_turn' });
+      return;
+    }
+    if (variant === 'bridge-native-other-tool') {
+      update(sid, {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'other-1',
+        name: 'invoke_subagent',
+        kind: 'other',
+        title: 'Run invoke_subagent',
+        status: 'in_progress',
+      });
+      return;
+    }
     if (variant === 'bridge-native') {
       update(sid, {
         sessionUpdate: 'tool_call',

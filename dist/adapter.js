@@ -1,4 +1,5 @@
 import { NativeSearchTracker } from './acp/native-search.js';
+import { NativeImageGenTracker } from './acp/native-image-gen.js';
 import { LlmAdapter, ReasoningEffortId, } from '@deepseek-ai/dsh-llm';
 import { AcpClient } from './acp/client.js';
 import { EventMapper, finishReason } from './acp/events.js';
@@ -225,12 +226,15 @@ export class AntigravityAcpAdapter extends LlmAdapter {
             };
             client.onPermission = nativeTools;
             const search = new NativeSearchTracker();
+            const imageGen = new NativeImageGenTracker();
             client.onUpdate = (event) => {
                 if (event.sessionId !== sessionId || done)
                     return;
                 if (event.update.sessionUpdate === 'tool_call' ||
                     event.update.sessionUpdate === 'tool_call_update') {
                     if (this.config.nativeSearch && search.accepts(event.update))
+                        return;
+                    if (this.config.nativeImageGen && imageGen.accepts(event.update))
                         return;
                     nativeTools();
                     return;

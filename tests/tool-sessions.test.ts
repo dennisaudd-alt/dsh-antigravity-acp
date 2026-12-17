@@ -449,6 +449,30 @@ describe('DSH tool round trips over ACP + MCP', () => {
       code: 'ACP_NATIVE_TOOLS_UNSUPPORTED',
     });
   });
+  it('lets the native generate_image tool run without a DSH tool call', async () => {
+    const { adapter, options } = fixture('bridge-native-image-gen');
+    const cs = await collect(adapter, options);
+    expect(cs.some((c) => c.type === 'tool-call-delta')).toBe(false);
+    expect(
+      cs
+        .filter((c) => c.type === 'text-delta')
+        .map((c) => c.text)
+        .join(''),
+    ).toBe('GENERATED');
+    expect(cs.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } });
+  });
+  it('refuses the native generate_image tool when nativeImageGen is turned off', async () => {
+    const { adapter, options } = fixture('bridge-native-image-gen', { nativeImageGen: false });
+    await expect(collect(adapter, options)).rejects.toMatchObject({
+      code: 'ACP_NATIVE_TOOLS_UNSUPPORTED',
+    });
+  });
+  it('still rejects other native tools with kind other when nativeImageGen is on', async () => {
+    const { adapter, options } = fixture('bridge-native-other-tool');
+    await expect(collect(adapter, options)).rejects.toMatchObject({
+      code: 'ACP_NATIVE_TOOLS_UNSUPPORTED',
+    });
+  });
   it('requires server HTTP MCP support before attempting a tool generation', async () => {
     const { adapter, options } = fixture('normal');
     await expect(collect(adapter, options)).rejects.toMatchObject({ code: 'ACP_MCP_UNSUPPORTED' });

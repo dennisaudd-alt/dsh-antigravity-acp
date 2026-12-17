@@ -208,6 +208,22 @@ describe('official ACP provider contract (fake server)', () => {
       code: 'ACP_NATIVE_TOOLS_UNSUPPORTED',
     });
   });
+  it('lets the native generate_image tool run on the text-only route', async () => {
+    const chunks = await collect(adapter('bridge-native-image-gen'));
+    expect(
+      chunks
+        .filter((c) => c.type === 'text-delta')
+        .map((c) => c.text)
+        .join(''),
+    ).toBe('GENERATED');
+  });
+  it('rejects the native generate_image tool on the text-only route when nativeImageGen is off', async () => {
+    await expect(
+      collect(adapter('bridge-native-image-gen', { nativeImageGen: false })),
+    ).rejects.toMatchObject({
+      code: 'ACP_NATIVE_TOOLS_UNSUPPORTED',
+    });
+  });
   it('denies permission requests and explains text-only limitation', async () => {
     await expect(collect(adapter('permission'))).rejects.toMatchObject({
       code: 'ACP_NATIVE_TOOLS_UNSUPPORTED',

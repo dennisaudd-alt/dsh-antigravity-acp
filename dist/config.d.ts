@@ -14,6 +14,7 @@ export interface Config {
     conversationsDir: string;
     toolPolicy: 'bridge' | 'text-only' | 'reject';
     nativeSearch: boolean;
+    nativeImageGen: boolean;
     toolTimeoutMs: number;
     maxActiveToolSessions: number;
     idleProcessTimeoutMs: number;

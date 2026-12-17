@@ -1,4 +1,5 @@
 import { NativeSearchTracker } from '../acp/native-search.js';
+import { NativeImageGenTracker } from '../acp/native-image-gen.js';
 import { randomUUID } from 'node:crypto';
 import { AcpClient } from '../acp/client.js';
 import { EventMapper, finishReason } from '../acp/events.js';
@@ -247,12 +248,15 @@ export class ToolSessions {
             b.sessionId = session.sessionId;
             await client.selectModel(session, o.model, b.controller.signal, o.reasoningEffort);
             const search = new NativeSearchTracker();
+            const imageGen = new NativeImageGenTracker();
             client.onUpdate = (event) => {
                 if (event.sessionId !== b.sessionId || b.done)
                     return;
                 const u = event.update;
                 if (u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update') {
                     if (this.config.nativeSearch && search.accepts(u))
+                        return;
+                    if (this.config.nativeImageGen && imageGen.accepts(u))
                         return;
                     if (b.bridge.owns(u))
                         b.trustedAcpIds.add(u.toolCallId);

@@ -22,6 +22,9 @@ export const Config = z.object({
     // It is read-only, never reaches DSH as a tool call and is only available when the
     // agent declares search_web; every other native tool still aborts the turn.
     nativeSearch: z.boolean().default(true),
+    // Let agy's native Nano Banana image generation run (tool_call with name "generate_image").
+    // Only available when the agent declares generate_image; other kind "other" tools still abort.
+    nativeImageGen: z.boolean().default(true),
     toolTimeoutMs: z.natural().default(900000),
     maxActiveToolSessions: z.natural().default(16),
     idleProcessTimeoutMs: z.natural().default(300000),
