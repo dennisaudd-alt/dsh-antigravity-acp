@@ -21,6 +21,7 @@ export declare class ToolSessions {
     private counts;
     private disposed;
     private restOrder;
+    private resumeStore;
     processStarts: number;
     authentications: number;
     generations: number;
@@ -50,6 +51,9 @@ export declare class ToolSessions {
      * new request extends exactly what that ACP session already holds.
      */
     private continuation;
+    private persistedContinuation;
+    private canPersist;
+    private persist;
     /** Reopen a resting conversation for the next DSH turn. */
     private wake;
     /** Keep a completed turn's ACP session for the next turn of the same DSH session. */

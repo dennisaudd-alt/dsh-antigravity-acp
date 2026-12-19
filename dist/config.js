@@ -39,6 +39,12 @@ export const Config = z.object({
     // (~500 MB) alive; 0 disables reuse.
     maxIdleConversations: z.natural().default(2),
     conversationIdleMs: z.natural().default(900000),
+    // Persist a hash-only DSH -> ACP session map so idle evictions and DSH
+    // restarts resume the same ACP session via session/resume instead of
+    // condensing the history into a fresh session.
+    durableResume: z.boolean().default(true),
+    // Empty means $DSH_HOME/cache/antigravity-acp/sessions.json (or ~/.cache/...).
+    sessionStorePath: z.string().default(''),
 });
 export function resolveConfig(input = {}) {
     const config = Config(input);

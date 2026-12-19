@@ -20,10 +20,13 @@ export declare class AcpClient {
     onPermission?: (request: RequestPermissionRequest) => void | RequestPermissionResponse;
     constructor(config: Config, runtime: SubprocessRuntime, notify?: (message: string) => void);
     get connected(): boolean;
+    get sessionCwd(): string | undefined;
+    get canResumeSession(): boolean;
     private bounded;
     start(signal?: AbortSignal): Promise<void>;
     login(signal?: AbortSignal): Promise<void>;
     newSession(signal?: AbortSignal, authenticate?: boolean, mcpServers?: McpServer[]): Promise<NewSessionResponse>;
+    resumeSession(sessionId: string, cwd: string | undefined, signal?: AbortSignal, authenticate?: boolean, mcpServers?: McpServer[]): Promise<NewSessionResponse>;
     /** Claim a still-empty discovery session once. Sessions with MCP or prior prompts are excluded. */
     takeUnusedSession(): NewSessionResponse | undefined;
     selectModel(session: NewSessionResponse, model: string, signal?: AbortSignal, effort?: string): Promise<void>;

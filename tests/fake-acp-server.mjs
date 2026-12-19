@@ -3,7 +3,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { genMetadataRecord, writeConversation } from './gen-metadata-fixture.mjs';
 const bridges = new Map(),
-  replies = new Map();
+  replies = new Map(),
+  resumed = new Set();
 let prompts = 0;
 const configCalls = [];
 const variant = process.argv[2] ?? 'normal';
@@ -69,6 +70,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
         // ACP image prompts are opt-in; the official server opts in.
         ...(variant === 'no-image' ? {} : { promptCapabilities: { image: true } }),
         ...(variant.startsWith('bridge') ? { mcpCapabilities: { http: true } } : {}),
+        ...(variant === 'bridge-chat-resume' ? { sessionCapabilities: { resume: {} } } : {}),
       },
       authMethods: [{ id: 'oauth-personal', name: 'Google' }],
       agentInfo: { name: 'fake-acp', version: 'test' },
@@ -85,6 +87,15 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const sid = 's' + ++sessions;
     bridges.set(sid, p.mcpServers);
     return ok({ sessionId: sid, configOptions });
+  }
+  if (method === 'session/resume') {
+    if (variant !== 'bridge-chat-resume')
+      return send({ id, error: { code: -32601, message: 'Method not found' } });
+    if (String(p.sessionId).startsWith('missing-'))
+      return send({ id, error: { code: -32603, message: 'Failed to read session' } });
+    bridges.set(p.sessionId, p.mcpServers);
+    resumed.add(p.sessionId);
+    return ok({ sessionId: p.sessionId, configOptions });
   }
   if (method === 'session/set_config_option') {
     configCalls.push({ configId: p.configId, value: p.value });
@@ -225,14 +236,23 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       return;
     }
     if (
-      variant === 'bridge-chat' &&
+      (variant === 'bridge-chat' || variant === 'bridge-chat-resume') &&
       bridges.get(sid)?.length &&
       (!p.prompt[0].text.includes('CALL_TOOL') || p.prompt[0].text.includes('"role":"tool"'))
     ) {
       // Echo which ACP session answered and exactly what it was sent.
+      const prefix =
+        variant === 'bridge-chat-resume'
+          ? 'SID=' +
+            sid +
+            ' RESUMED=' +
+            (resumed.has(sid) ? '1' : '0') +
+            ' BRIDGE=' +
+            (bridges.get(sid)?.[0]?.url ?? '')
+          : 'SID=' + sid;
       update(sid, {
         sessionUpdate: 'agent_message_chunk',
-        content: { type: 'text', text: 'SID=' + sid + '\n' + p.prompt[0].text + imageText },
+        content: { type: 'text', text: prefix + '\n' + p.prompt[0].text + imageText },
       });
       ok({ stopReason: 'end_turn' });
       return;

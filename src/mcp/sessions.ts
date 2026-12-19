@@ -1,7 +1,13 @@
 import { NativeSearchTracker } from '../acp/native-search.js';
 import { NativeImageGenTracker } from '../acp/native-image-gen.js';
+import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { type StreamChunk, type ToolCallBlock, type RequestMessage } from '@deepseek-ai/dsh-llm';
+import {
+  LlmError,
+  type StreamChunk,
+  type ToolCallBlock,
+  type RequestMessage,
+} from '@deepseek-ai/dsh-llm';
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { AcpClient } from '../acp/client.js';
@@ -28,6 +34,7 @@ import {
 } from '../prompt.js';
 import type { Config } from '../config.js';
 import { DshMcpBridge } from './bridge.js';
+import { SessionResumeStore, hashEntry, hashHistory } from './resume-store.js';
 import type { AcpGenerateOptions as GenerateOptions } from '../request.js';
 
 interface Pending {
@@ -48,6 +55,7 @@ interface Binding {
   bridge: DshMcpBridge;
   controller: AbortController;
   sessionId?: string;
+  cwd?: string;
   history: string[];
   signature: string;
   pending: Map<string, Pending>;
@@ -118,6 +126,7 @@ export class ToolSessions {
   private counts = new WeakMap<AcpClient, { starts: number; auth: number }>();
   private disposed = false;
   private restOrder = 0;
+  private resumeStore: SessionResumeStore;
   processStarts = 0;
   authentications = 0;
   generations = 0;
@@ -126,7 +135,9 @@ export class ToolSessions {
     private runtime: SubprocessRuntime,
     private notify: (message: string) => void,
     private imageHost?: ImageHost,
-  ) {}
+  ) {
+    this.resumeStore = new SessionResumeStore(config.sessionStorePath || undefined, notify);
+  }
   get active(): number {
     return this.bindings.size;
   }
@@ -273,7 +284,10 @@ export class ToolSessions {
       if (b.resting && (!oldest || b.resting.order < oldest.resting!.order)) oldest = b;
     return oldest;
   }
-  private async create(o: GenerateOptions): Promise<Binding> {
+  private async create(
+    o: GenerateOptions,
+    resumeTarget?: { acpSessionId: string; cwd: string },
+  ): Promise<{ binding: Binding; resumed: boolean }> {
     // Resting conversations yield their slots before an active turn is refused.
     for (
       let oldest = this.oldestResting();
@@ -316,8 +330,39 @@ export class ToolSessions {
           'ACP_MCP_UNSUPPORTED',
         );
       const descriptor = await b.bridge.start();
-      const session = await client.newSession(b.controller.signal, true, [descriptor]);
+      let session;
+      let resumed = false;
+      let usedCwd = '';
+      if (resumeTarget) {
+        if (client.canResumeSession) {
+          try {
+            session = await client.resumeSession(
+              resumeTarget.acpSessionId,
+              resumeTarget.cwd,
+              b.controller.signal,
+              true,
+              [descriptor],
+            );
+            resumed = true;
+            usedCwd =
+              resumeTarget.cwd && existsSync(resumeTarget.cwd)
+                ? resumeTarget.cwd
+                : (client.sessionCwd ?? '');
+          } catch (error) {
+            if (b.controller.signal.aborted || o.signal?.aborted) throw aborted();
+            if (error instanceof LlmError && error.code === 'ACP_AUTH_REQUIRED') throw error;
+            if (o.sessionId) this.resumeStore.delete(o.sessionId);
+          }
+        } else if (o.sessionId) {
+          this.resumeStore.delete(o.sessionId);
+        }
+      }
+      if (!session) {
+        session = await client.newSession(b.controller.signal, true, [descriptor]);
+        usedCwd = client.sessionCwd ?? '';
+      }
       b.sessionId = session.sessionId;
+      b.cwd = usedCwd;
       await client.selectModel(session, o.model, b.controller.signal, o.reasoningEffort);
       const search = new NativeSearchTracker();
       const imageGen = new NativeImageGenTracker();
@@ -355,7 +400,7 @@ export class ToolSessions {
         if (request.sessionId === b.sessionId) b.trustedAcpIds.add(request.toolCall.toolCallId);
         return { outcome: { outcome: 'cancelled' } };
       };
-      return b;
+      return { binding: b, resumed };
     } catch (error) {
       await this.close(b);
       throw error;
@@ -389,8 +434,72 @@ export class ToolSessions {
       .join('')
       .trim();
     if (text !== b.resting.reply) return undefined;
-    if (added.some((m) => m.role !== 'user')) return undefined;
+    // DSH appends system/message updates (e.g. MCP tool docs) across restarts.
+    if (added.some((m) => m.role !== 'user' && m.role !== 'system')) return undefined;
     return added;
+  }
+  private persistedContinuation(
+    o: GenerateOptions,
+  ):
+    | { target: { acpSessionId: string; cwd: string }; added: GenerateOptions['messages'] }
+    | undefined {
+    if (!this.config.durableResume || o.purpose || !o.sessionId) return undefined;
+    const stored = this.resumeStore.get(o.sessionId);
+    if (!stored) return undefined;
+    const current = history(o.messages);
+    const validPrefix =
+      stored.signatureHash === hashEntry(signature(o)) &&
+      current.length >= stored.historyHashes.length + 2 &&
+      stored.historyHashes.every((h, i) => h === hashEntry(current[i]!));
+    if (!validPrefix) {
+      this.resumeStore.delete(o.sessionId);
+      return undefined;
+    }
+    const [reply, ...added] = o.messages.slice(stored.historyHashes.length);
+    if (reply?.role !== 'assistant' || reply.content.some((c) => c.type === 'tool-call')) {
+      this.resumeStore.delete(o.sessionId);
+      return undefined;
+    }
+    const text = reply.content
+      .map((c) => (c.type === 'text' ? c.text : ''))
+      .join('')
+      .trim();
+    if (hashEntry(text) !== stored.replyHash) {
+      this.resumeStore.delete(o.sessionId);
+      return undefined;
+    }
+    if (added.some((m) => m.role !== 'user' && m.role !== 'system')) {
+      this.resumeStore.delete(o.sessionId);
+      return undefined;
+    }
+    return {
+      target: { acpSessionId: stored.acpSessionId, cwd: stored.cwd },
+      added,
+    };
+  }
+  private canPersist(b: Binding, o: GenerateOptions): boolean {
+    return (
+      this.config.durableResume &&
+      !this.disposed &&
+      !o.purpose &&
+      !!o.sessionId &&
+      b.key === o.sessionId &&
+      this.bindings.get(b.key) === b &&
+      !b.pending.size &&
+      !!b.sessionId &&
+      b.client.connected &&
+      b.client.canResumeSession
+    );
+  }
+  private persist(b: Binding, reply: string): void {
+    this.resumeStore.set(b.key, {
+      acpSessionId: b.sessionId!,
+      cwd: b.cwd ?? b.client.sessionCwd ?? '',
+      signatureHash: hashEntry(b.signature),
+      historyHashes: hashHistory(b.history),
+      replyHash: hashEntry(reply.trim()),
+      updatedAt: Date.now(),
+    });
   }
   /** Reopen a resting conversation for the next DSH turn. */
   private wake(b: Binding, o: GenerateOptions): void {
@@ -502,6 +611,8 @@ export class ToolSessions {
     if (b && (!b.sessionId || b.writer))
       throw acpError('This DSH session already has an active generation.', 'ACP_SESSION_BUSY');
     let prompt: AcpContentBlock[] | undefined;
+    let resumeTarget: { acpSessionId: string; cwd: string } | undefined;
+    let continuedPrompt: AcpContentBlock[] | undefined;
     let prepared: PreparedImages = {
       messages: o.messages,
       images: new Map(),
@@ -547,7 +658,24 @@ export class ToolSessions {
         b = undefined;
         fresh = true;
       } else if (!b) {
-        prompt = await fullPrompt();
+        const persisted = this.persistedContinuation(o);
+        if (persisted) {
+          prepared = await readImages(persisted.added);
+          continuedPrompt = buildContinuationPromptBlocks(
+            o,
+            prepared.messages as GenerateOptions['messages'],
+            this.config,
+            prepared,
+          );
+          if (continuedPrompt) {
+            resumeTarget = persisted.target;
+          } else {
+            if (o.sessionId) this.resumeStore.delete(o.sessionId);
+            prompt = await fullPrompt();
+          }
+        } else {
+          prompt = await fullPrompt();
+        }
       } else {
         // Active parked tool loop matching b: resume() delivers only the new
         // tool results over MCP without rebuilding or resending the prompt.
@@ -569,7 +697,20 @@ export class ToolSessions {
       if (b) await this.close(b, !!b.resting);
       throw error;
     }
-    b ??= await this.create(o);
+    if (!b) {
+      const created = await this.create(o, resumeTarget);
+      b = created.binding;
+      if (created.resumed && continuedPrompt) {
+        prompt = continuedPrompt;
+      } else if (!prompt) {
+        try {
+          prompt = await fullPrompt();
+        } catch (error) {
+          await this.close(b);
+          throw error;
+        }
+      }
+    }
     try {
       assertServerAcceptsImages(b.client.initializeResult, prepared);
     } catch (error) {
@@ -643,6 +784,7 @@ export class ToolSessions {
       if (b.writer === w) b.writer = undefined;
       const clean = completed && !o.signal?.aborted && !b.error;
       if (!parked) {
+        if (clean && this.canPersist(b, o)) this.persist(b, w.mapper.text);
         if (clean && this.canRest(b, o)) this.rest(b, w.mapper.text);
         else await this.close(b, clean);
       }

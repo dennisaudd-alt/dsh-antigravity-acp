@@ -26,6 +26,8 @@ export interface Config {
     maxSessionsPerProcess: number;
     maxIdleConversations: number;
     conversationIdleMs: number;
+    durableResume: boolean;
+    sessionStorePath: string;
 }
 export declare const Config: z<Config>;
 export declare function resolveConfig(input?: Partial<Config>): Config;

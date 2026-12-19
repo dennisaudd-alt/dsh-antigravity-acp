@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -31,6 +32,12 @@ export class AcpClient {
     }
     get connected() {
         return !!this.connection && !this.connection.signal.aborted;
+    }
+    get sessionCwd() {
+        return this.cwd;
+    }
+    get canResumeSession() {
+        return !!this.initializeResult?.agentCapabilities?.sessionCapabilities?.resume;
     }
     async bounded(operation, timeoutMs, signal) {
         let timer;
@@ -140,6 +147,32 @@ export class AcpClient {
         if (!mcpServers.length)
             this.unusedSession = session;
         return session;
+    }
+    async resumeSession(sessionId, cwd, signal, authenticate = true, mcpServers = []) {
+        this.unusedSession = undefined;
+        if (this.sessionCount >= this.config.maxSessionsPerProcess)
+            await this.reset();
+        await this.start(signal);
+        if (!this.canResumeSession)
+            throw acpError('Official ACP server does not advertise session/resume support.', 'ACP_RESUME_UNSUPPORTED');
+        const targetCwd = cwd && existsSync(cwd) ? cwd : this.cwd;
+        const resume = () => this.bounded(this.connection.agent.request(methods.agent.session.resume, {
+            sessionId,
+            cwd: targetCwd,
+            mcpServers,
+        }), this.config.requestTimeoutMs, signal);
+        let response;
+        try {
+            response = await resume();
+        }
+        catch (error) {
+            if (!authenticate || !(error instanceof LlmError) || error.code !== 'ACP_AUTH_REQUIRED')
+                throw error;
+            await this.login(signal);
+            response = await resume();
+        }
+        this.sessionCount++;
+        return { ...response, sessionId };
     }
     /** Claim a still-empty discovery session once. Sessions with MCP or prior prompts are excluded. */
     takeUnusedSession() {
