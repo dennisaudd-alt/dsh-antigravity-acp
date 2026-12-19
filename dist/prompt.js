@@ -5,7 +5,9 @@ export function validateOptions(options, config) {
     // and maxTokens. reasoningEffort is applied through the server's thought_level option
     // (AcpClient.selectModel), never in the prompt; ACP does not expose output token caps,
     // so maxTokens is intentionally not forwarded.
-    if (options.temperature !== undefined)
+    // DSH's auto-review auxiliary request passes temperature: 0 with purpose 'auto-review';
+    // omit it for that purpose so auto-review can run on ACP models.
+    if (options.temperature !== undefined && options.purpose !== 'auto-review')
         throw acpError('ACP does not expose temperature. Remove that request option; select an exact model ID for its reasoning tier.', 'UNSUPPORTED_OPTION');
     if (options.stop?.length)
         throw acpError('ACP does not expose stop sequences.', 'UNSUPPORTED_OPTION');

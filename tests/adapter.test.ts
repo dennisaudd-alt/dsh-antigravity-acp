@@ -291,6 +291,14 @@ describe('official ACP provider contract (fake server)', () => {
     });
     expect(a.diagnostics().processStarts).toBe(0);
   });
+  it('omits temperature for auto-review auxiliary requests', async () => {
+    const chunks = await collect(adapter(), {
+      ...options(),
+      temperature: 0,
+      purpose: 'auto-review',
+    });
+    expect(chunks.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } });
+  });
   it('keeps server-default selectable after discovery so persisted selections stay valid', async () => {
     const a = adapter();
     const models = await a.listModels('antigravity-acp');
