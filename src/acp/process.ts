@@ -58,10 +58,11 @@ export async function disposeProcess(child: SubprocessHandle, graceMs: number): 
   let exited = false;
   try {
     exited = await child.waitForExit(AbortSignal.timeout(graceMs));
-  } finally {
-    if (!exited) {
-      child.terminate();
-      await child.waitForExit();
-    }
+  } catch {
+    // Graceful exit timed out (AbortError/TimeoutError); escalate to terminate().
+  }
+  if (!exited) {
+    child.terminate();
+    await child.waitForExit(AbortSignal.timeout(Math.max(graceMs, 5000)));
   }
 }

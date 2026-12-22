@@ -102,7 +102,8 @@ export class DshMcpBridge {
       });
     });
     this.http.maxConnections = 32;
-    this.http.requestTimeout = 30000;
+    this.http.requestTimeout = 0;
+    this.http.keepAliveTimeout = 0;
     this.http.headersTimeout = 10000;
     await new Promise<void>((resolve, reject) => {
       this.http!.once('error', reject);
@@ -119,6 +120,7 @@ export class DshMcpBridge {
     };
   }
   private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    response.setHeader('Connection', 'close');
     const auth = Buffer.from(request.headers.authorization ?? '');
     const expected = Buffer.from(`Bearer ${this.token}`);
     if (auth.length !== expected.length || !timingSafeEqual(auth, expected)) {

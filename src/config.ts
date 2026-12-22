@@ -59,10 +59,10 @@ export const Config: z<Config> = z.object({
   maxActiveToolSessions: z.natural().default(16),
   idleProcessTimeoutMs: z.natural().default(300000),
   timeoutMs: z.natural().default(600000),
-  requestTimeoutMs: z.natural().default(30000),
+  requestTimeoutMs: z.natural().default(120000),
   authTimeoutMs: z.natural().default(600000),
-  cancelGraceMs: z.natural().default(1500),
-  disposeGraceMs: z.natural().default(3000),
+  cancelGraceMs: z.natural().default(5000),
+  disposeGraceMs: z.natural().default(10000),
   maxSessionsPerProcess: z.natural().default(100),
   // ACP sessions kept after a DSH turn ends, so the next turn sends only new
   // messages (cache hits, no condensed resend). Each keeps a server process
